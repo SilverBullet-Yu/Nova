@@ -100,17 +100,23 @@ test('澄清会话：多轮追问 → 画像确认卡 → LLM 建议 → 校准 
     },
     isOnline: () => true
   };
-  /* applySuggestion 需要 state 承接 goalDraft/planDraft；同时挂执行数据供 historySnapshot 聚合 */
+  /* applySuggestion 需要 state 承接 goalDraft/planDraft；同时挂执行数据供 historySnapshot 聚合。
+     时刻锚定今日零点并钳制到「至少 1 分钟前」：跨日运行（午夜附近）时今日组
+     收拢为同一天，与「前天 15:00」永不重合 → activeDays 恒为 2，消除时刻依赖 */
   const now = Date.now();
-  const H_ = 3600000, D_ = 86400000;
+  const day0 = new Date(now);
+  day0.setHours(0, 0, 0, 0);
+  const todayAt = (h, m = 0) => Math.min(day0.getTime() + (h * 60 + m) * 60000, now - 60000);
+  const past2dAt = (h) => day0.getTime() - 48 * 3600000 + h * 3600000;
+  const D_ = 86400000;
   ZX.state = {
     sessions: [
-      { endAt: now - 1 * H_, minutes: 30, taskId: 't1' },
-      { startAt: now - 2 * H_, minutes: 45, taskId: 't2' },   // 无 endAt → 回退 startAt
-      { endAt: now - 30 * 60000, minutes: 60, isBackfill: true, taskId: 't1' },
-      { endAt: now - 26 * H_, minutes: 90, taskId: 't2' },    // 昨天 → 第 2 个活跃日
-      { endAt: now - 8 * D_, minutes: 120, taskId: 't1' },    // 窗外（8 天前）滤除
-      { endAt: now - 3 * H_, minutes: -5, taskId: 't1' }      // 负分钟滤除
+      { endAt: todayAt(10), minutes: 30, taskId: 't1' },
+      { startAt: todayAt(9), minutes: 45, taskId: 't2' },   // 无 endAt → 回退 startAt
+      { endAt: todayAt(10, 30), minutes: 60, isBackfill: true, taskId: 't1' },
+      { endAt: past2dAt(15), minutes: 90, taskId: 't2' },    // 前天 → 第 2 个活跃日
+      { endAt: todayAt(10) - 8 * D_, minutes: 120, taskId: 't1' },  // 窗外（8 天前）滤除
+      { endAt: todayAt(8), minutes: -5, taskId: 't1' }      // 负分钟滤除
     ],
     attrCounts: { 计划过载: 2, 外部干扰: 1, 无偏差: 0 },
     replanHistory: [{ undone: false }, { undone: true }],

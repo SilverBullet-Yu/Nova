@@ -2153,12 +2153,10 @@ body::after{
 .app,html.gl-on .app{background:transparent;}
 .app::after{color:color-mix(in srgb,var(--txt2) 42%,transparent);}
 .topbar{background:var(--topbar-bg);backdrop-filter:blur(18px);}
-.brand{
-  background:rgba(12,31,23,.80);
-  border:1px solid var(--line);
-  box-shadow:var(--shadow-card);
-  backdrop-filter:blur(18px);
-}
+/* 2026-11-29：.brand 深玻璃块整块删除（零差异摘除）——全部页签被
+   2285+ 页签作用域规则中和为平铺，此块为死重；至此旧「Summer Checkin」
+   层不再持有任何深色底裸选择器（弹层族 f26871b、ctx/kbd 66153ca、
+   brand 本条）。GL 舞台复活时须为相关表面另建 html.gl-on 作用域皮肤。 */
 .brand{border-radius:12px;padding:7px 12px;}
 .brand-cn{color:var(--txt);}
 .brand-en{color:var(--txt3);}
