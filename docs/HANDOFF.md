@@ -14,7 +14,7 @@
 | `shared/workflow.js` | 后端（前端只读） | 本机重排草案生命周期工厂（preview / confirm / reject），由 `assets/js/flows/replan.js` 与测试消费；不创建服务端业务草案 |
 | `server/**` | 后端 | HTTP 入口、路由、鉴权、计算服务与按身份分区的历史 JSON 数据；历史业务接口仅服务端保留，前端不使用 |
 | `assets/**` | 前端 | 页面脚本与样式；`assets/js/gl/` 为 GL 视觉层，`assets/vendor/` 为本地 Three.js / CSS3DRenderer 产物 |
-| `index.html` | 前端 | 页面骨架、首帧视觉偏好闸门（`grid` / `glow` / `motion` / `font` / `gl3d`）与资源引用清单；加载顺序见 `FRONTEND-CONTRACT.md` §2 |
+| `index.html` | 前端 | 页面骨架、首帧视觉偏好闸门（`grid` / `glow` / `motion` / `font`）、`data-gl3d` 初始标记与资源引用清单；加载顺序见 `FRONTEND-CONTRACT.md` §2 |
 | `scripts/**` | 后端 | 引擎 / 形象构建与 CSS 审计；`scripts/build-vendor-three.mjs` 从 Three.js `0.152.2` 包生成本地 vendor |
 | `test/**` | 后端 | 引擎单测、HTTP 冒烟、前端 Node VM 单测、资产门禁等；测试持续新增，文件清单以 `node -e 'console.log(require("node:fs").readdirSync("test").filter(p=>p.endsWith(".test.js")).sort().join("\n"))'` 实时输出为准 |
 | `docs/**` | 管理者 | 契约与说明文档 |
@@ -170,7 +170,7 @@
 - **M3 暂缓**：`deferred` 只表示今日暂缓，不是真实改期；退出今日任务表 / 时间带、计划普通块、挽救与重排候选，在今日和计划页独立可见、可恢复，计划日期不变。旧 `deferredTo` 只作兼容提示。v3 真实改期由 `placementModel` 保存具体日期与完整跨日区块，按普通/弹性容量校验；legacy 仍只支持旧星期标签，不声称已迁移。
 - **R8 统计**：`exec.metrics()` 分列任务数完成率、计划工时完成率、实际投入、剩余预估、部分完成及跳过/暂缓/放弃/替代/锁定数量。旧部分任务缺原始分母时 `plannedBasis='unknown'`、完成率为 `null`，界面显示“未知”；已知零计划显示“—”，助理消息与今日/数据/首页摘要口径一致；补录单列且不混入任务实际投入。
 - **R9 演示隔离**：真实挽救按 sessions 与 `rescueRecord.at` 恢复锚点计算断更；未达 3 天不打开真实挽救、不注入演示天数。对话「演示挽救」使用局部 4 天只读预览，显著标注“演示数据 · 不会修改真实计划”，不调用真实 `detect/open/apply`。挽救完成当日断更归零，次日从该锚点重新计为 1 天。
-- **备份**：「我的」提供 CSV 与 `nova-backup` v1 完整 JSON。legacy 的 `buffer` 与 `tiredAdopted` 是可选快照字段，旧备份缺字段仍兼容；v3 不保存这两个字段，弹性用量只由 `placementModel` 证明。导入前校验格式、版本、时间、安装标识、snapshot 结构、安全 ID、文本长度及标签 / 控制字符，并拒绝凭据 / 队列字段；用户确认后保存旧 trash 原值，再写覆盖前快照与新 overlay。写入或回读失败时同时回滚 overlay 与 trash；回滚失败明确告警并保留页面。备份不含 token、旧队列或旧待复核计划；v3 备份保留并严格校验 `placementModel`，旧 v1 备份缺该字段时按无模型兼容导入。
+- **备份**：「我的」提供 CSV 与 `nova-backup` v1 完整 JSON。legacy 的 `buffer` 与 `tiredAdopted` 是可选快照字段，旧备份缺字段仍兼容；v3 不保存这两个字段，弹性用量只由 `placementModel` 证明。导入前校验格式、版本、时间、安装标识、snapshot 结构、安全 ID、文本长度及标签 / 控制字符，并拒绝凭据 / 队列字段；用户确认后保存旧 trash 原值，再写覆盖前快照与新 overlay。写入或回读失败时同时回滚 overlay 与 trash；回滚失败明确告警并保留页面。备份不含 token、旧队列或旧待复核计划，也**不含视觉偏好**（`zx.ui_prefs` 是设备级设置：删除全部数据、备份导入与恢复均不影响它，换设备需重新设置）；v3 备份保留并严格校验 `placementModel`，旧 v1 备份缺该字段时按无模型兼容导入。
 - **CSV 与演示预置**：CSV 保持 10 列；任务状态覆盖今日暂缓、已放弃、已替代与未排入。任务行日期只取合法明确计划日期，缺失/未排入留空；记录行取 `startAt`，目标行取截止日，不再把任务日期伪造成导出当天。周报“演示预置”仅保留静态示例并标注不写入日程，已删除名实不符的撤销/恢复按钮及无效 preset op。
 - **连接文案**：可达且无加载 / 保存异常、无旧 pending 时为「本地主数据 · 服务端仅计算」；有旧 pending 时顶栏显示「本地主数据 · 旧队列已隔离 N」，「我的」页显示「N 项已隔离」。离线基础文案为「离线 · 本地可用」，有旧 pending 时附加隔离数量。离线头像使用 `mascot-inline.js` 的内联 data URI，不依赖网络，不显示待处理角标。
 

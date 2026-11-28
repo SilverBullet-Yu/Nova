@@ -1,6 +1,8 @@
 'use strict';
 /* 视觉偏好（zx.ui_prefs）VM 单测：真实 util.js + 最小 document/localStorage 桩。
-   重点回归 A-01：布尔白名单扩到 gl3d（2026-11-28）后，保存其他偏好不得抹掉 gl3d。 */
+   回归 A-01：布尔白名单（PREF_KEYS）内键互不覆盖，保存其他偏好不得抹掉已有 false 值；
+   白名单外键 toggle 必须拒绝。2026-11-28 裁决：3D 舞台开关撤下（五页 DOM-first，
+   舞台休眠，偏好层无可见效果），gl3d 回归白名单外键口径。 */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const H = require('./helpers');
@@ -23,47 +25,45 @@ function makeSandbox() {
   return { ZX, root, disk };
 }
 
-test('gl3d 偏好缺省开启：prefs 默认 true，applyPrefs 写 data-gl3d="on"', () => {
+test('布尔偏好缺省开启：prefs 默认 true，applyPrefs 写三个 data 属性', () => {
   const { ZX, root } = makeSandbox();
-  assert.equal(ZX.util.prefs().gl3d, true);
-  ZX.util.applyPrefs();
-  assert.equal(root.dataset.gl3d, 'on');
-});
-
-test('togglePref("gl3d") 往返：落盘 zx.ui_prefs 并同步 data-gl3d', () => {
-  const { ZX, root, disk } = makeSandbox();
-  ZX.util.togglePref('gl3d');
-  assert.equal(ZX.util.prefs().gl3d, false);
-  assert.equal(root.dataset.gl3d, 'off');
-  assert.match(disk.get('zx.ui_prefs'), /"gl3d":false/);
-  ZX.util.togglePref('gl3d');
-  assert.equal(ZX.util.prefs().gl3d, true);
-  assert.equal(root.dataset.gl3d, 'on');
-});
-
-test('A-01 回归：保存其他偏好不得抹掉 gl3d:false', () => {
-  const { ZX, root } = makeSandbox();
-  ZX.util.setPref('gl3d', false);
-  assert.equal(root.dataset.gl3d, 'off');
-  ZX.util.togglePref('grid');   // 改别的偏好（true → false，切换本身生效）
-  assert.equal(ZX.util.prefs().grid, false);
-  assert.equal(ZX.util.prefs().gl3d, false, 'gl3d 必须原样保留');
-  assert.equal(root.dataset.gl3d, 'off');
-});
-
-test('旧存储只含 {gl3d:false}：prefs 读出 false，其余键走缺省', () => {
-  const { ZX, disk } = makeSandbox();
-  disk.set('zx.ui_prefs', JSON.stringify({ gl3d: false }));   // 模拟旧用户已存的偏好
   const p = ZX.util.prefs();
-  assert.equal(p.gl3d, false);
   assert.equal(p.grid, true);
   assert.equal(p.glow, true);
+  assert.equal(p.motion, true);
   assert.equal(p.font, '');
+  ZX.util.applyPrefs();
+  assert.equal(root.dataset.grid, 'on');
+  assert.equal(root.dataset.glow, 'on');
+  assert.equal(root.dataset.motion, 'on');
 });
 
-test('togglePref 不在白名单的键不落盘', () => {
-  const { ZX, disk } = makeSandbox();
+test('togglePref 往返：落盘 zx.ui_prefs 并同步 data-*', () => {
+  const { ZX, root, disk } = makeSandbox();
+  ZX.util.togglePref('glow');
+  assert.equal(ZX.util.prefs().glow, false);
+  assert.equal(root.dataset.glow, 'off');
+  assert.match(disk.get('zx.ui_prefs'), /"glow":false/);
+  ZX.util.togglePref('glow');
+  assert.equal(ZX.util.prefs().glow, true);
+  assert.equal(root.dataset.glow, 'on');
+});
+
+test('A-01 回归：保存其他偏好不得抹掉已有 false 值', () => {
+  const { ZX, root } = makeSandbox();
+  ZX.util.setPref('grid', false);
+  assert.equal(root.dataset.grid, 'off');
+  ZX.util.togglePref('glow');   // 改别的偏好（true → false，切换本身生效）
+  assert.equal(ZX.util.prefs().glow, false);
+  assert.equal(ZX.util.prefs().grid, false, 'grid:false 必须原样保留');
+  assert.equal(root.dataset.grid, 'off');
+});
+
+test('白名单外键 toggle 拒绝：gl3d 已撤开关（2026-11-28），不得落盘或写属性', () => {
+  const { ZX, root, disk } = makeSandbox();
   const before = disk.get('zx.ui_prefs') || null;
+  ZX.util.togglePref('gl3d');
   ZX.util.togglePref('font');   // font 走 setPref 单值路径，toggle 必须拒绝
   assert.equal(disk.get('zx.ui_prefs') || null, before);
+  assert.equal(root.dataset.gl3d, undefined);
 });
