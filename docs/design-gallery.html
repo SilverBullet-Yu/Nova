@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<!-- 诺瓦 Nova · 前端组件库（活文档）
+     用真实 assets/css/app.css 渲染全部组件与状态；file:// 双击打开即可预览。
+     规范文本见 DESIGN.md——组件库即文档，改动组件必须同步本页（DESIGN.md §13）。
+     纯静态零 JS；本页内联样式仅做「展示排版」用途，不代表产品写法。 -->
+<html lang="zh-CN" data-grid="on" data-glow="on" data-motion="on">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Nova · 设计组件库（活文档）</title>
+<link rel="stylesheet" href="../assets/css/app.css" />
+<style>
+  /* 展示页专属排版（只影响本页，不进产品）：解除产品 body 的全屏锁 */
+  body{height:auto;overflow:auto;padding:16px}
+  .g-wrap{max-width:1080px;margin:0 auto}
+  .g-sec{margin:28px 0 0;padding:18px 20px;border-radius:var(--r-lg);background:var(--panel);box-shadow:var(--shadow-card)}
+  .g-sec>h2{margin:0 0 4px;font-family:var(--display);font-size:16px;font-weight:600;color:var(--txt)}
+  .g-sec>p.g-note{margin:0 0 14px;font-size:12px;color:var(--txt3)}
+  .g-row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+  .g-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+  .g-sw{height:56px;border-radius:var(--r);padding:8px 10px;font:11px/1.4 var(--mono);color:var(--txt2);
+        display:flex;flex-direction:column;justify-content:flex-end;box-shadow:var(--shadow-card)}
+  .g-sw span{opacity:.75}
+  .g-type{padding:6px 0;border-bottom:1px solid var(--line);color:var(--txt)}
+  .g-type small{display:block;color:var(--txt3);font:10.5px/1.6 var(--mono)}
+  .g-sp{display:flex;flex-direction:column;gap:6px}
+  .g-sp i{display:block;height:14px;background:var(--ac-a26);border-radius:4px}
+  .g-cap{font:11px/1.6 var(--mono);color:var(--txt3);margin-top:4px}
+  .g-sheet-stage{padding:24px;background:var(--panel2);border-radius:var(--r-lg)}
+  .g-sheet-stage .sheet{position:relative;margin:0 auto}
+  .g-toast{position:static;transform:none;animation:none}
+  .g-msgs{display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:var(--r-lg);background:var(--panel2)}
+  .g-states{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+  .g-states figure{margin:0;padding:10px 12px;border-radius:var(--r);background:var(--panel2)}
+  .g-states figcaption{font:10.5px/1.6 var(--mono);color:var(--txt3);margin-bottom:8px}
+</style>
+</head>
+<body>
+<div class="g-wrap">
+  <header class="g-sec">
+    <h2>诺瓦 Nova · 设计组件库</h2>
+    <p class="g-note">真实 <code>assets/css/app.css</code> 渲染 · file:// 双击打开 · 规范见
+      <a href="DESIGN.md">DESIGN.md</a> · <b>组件库即文档：改组件必须同步本页</b></p>
+  </header>
+
+  <!-- 色板 -->
+  <section class="g-sec">
+    <h2>1 · 色板（token 引用，禁取值）</h2>
+    <p class="g-note">权威色板 = 页签作用域重声明层（DESIGN.md §1）；此处展示本页实际生效值。</p>
+    <div class="g-grid">
+      <div class="g-sw" style="background:var(--bg)">--bg<span>纸底</span></div>
+      <div class="g-sw" style="background:var(--panel)">--panel<span>面板</span></div>
+      <div class="g-sw" style="background:var(--panel2)">--panel2<span>次面板</span></div>
+      <div class="g-sw" style="background:var(--ac);color:#fff">--ac<span>行动色</span></div>
+      <div class="g-sw" style="background:var(--ac-deep);color:#fff">--ac-deep<span>行动深</span></div>
+      <div class="g-sw" style="background:var(--acbg)">--acbg<span>行动浅染</span></div>
+      <div class="g-sw" style="background:var(--mint)">--mint<span>薄荷 · 诺瓦对位</span></div>
+      <div class="g-sw" style="background:var(--peach)">--peach<span>蜜桃 · 你/进行中</span></div>
+      <div class="g-sw" style="background:var(--lav)">--lav<span>薰衣草</span></div>
+      <div class="g-sw" style="background:var(--hlbg)">--hlbg<span>荧光笔（静态）</span></div>
+      <div class="g-sw" style="background:var(--warn-a12)">--warn 系<span>警示浅染</span></div>
+      <div class="g-sw" style="background:var(--bad-a12)">--bad 系<span>错误浅染</span></div>
+    </div>
+    <div class="g-row" style="margin-top:12px">
+      <span class="g-type" style="border:0;color:var(--txt)">--txt 主墨</span>
+      <span class="g-type" style="border:0;color:var(--txt2)">--txt2 次墨</span>
+      <span class="g-type" style="border:0;color:var(--txt3)">--txt3 元墨（≈4.5:1）</span>
+      <span class="g-type" style="border:0;color:var(--warn)">--warn</span>
+      <span class="g-type" style="border:0;color:var(--bad)">--bad</span>
+      <span class="g-type" style="border:0;color:var(--ok)">--ok</span>
+    </div>
+  </section>
+
+  <!-- 字号字重 -->
+  <section class="g-sec">
+    <h2>2 · 字号阶梯 × 字重（锁定，阶梯外不得新增）</h2>
+    <p class="g-note">字重口径：400 正文 · 500 次强调 · 600 主力 · 700 存量特例 · 800 仅 display 大标题（DESIGN.md §3/§4）。</p>
+    <div class="g-type" style="font-family:var(--display);font-size:40px;font-weight:800;line-height:1.16">D1 · 页标题 40 / 800 <small>h1（--display）</small></div>
+    <div class="g-type" style="font-family:var(--display);font-size:22px;font-weight:800">D2 · 问候 22 / 800 <small>.greet-hi</small></div>
+    <div class="g-type" style="font-family:var(--display);font-size:18px;font-weight:800">D3 · 品牌名 18 / 800 <small>.brand-cn</small></div>
+    <div class="g-type" style="font-size:20px;font-weight:600">T1 · 弹层标题 20 / 600 <small>.sheet-h h2</small></div>
+    <div class="g-type" style="font-size:15.5px;font-weight:600">B1 · 主任务标题 15.5 / 600（PC 门禁）<small>任务标题</small></div>
+    <div class="g-type" style="font-size:var(--fs-body)">B0 · 正文 15 / 400 <small>--fs-body（data-font 三档联动）</small></div>
+    <div class="g-type" style="font-size:14px;font-weight:600">S1 · 章节标题 14 / 600</div>
+    <div class="g-type" style="font-size:13.5px">S2 · 周报/设置正文 13.5 / 400</div>
+    <div class="g-type" style="font-size:12.5px;font-weight:600">C1 · 按钮 12.5 / 600 <small>.btn；说明文字 12.5 / 400</small></div>
+    <div class="g-type" style="font-size:11px">M2 · 眉标 / label 11 <small>.field&gt;label · .meta</small></div>
+    <div class="g-type" style="font:10.5px/1.6 var(--mono);letter-spacing:.18em">M3 · MONO 眉标 10.5 <small>.eyebrow</small></div>
+  </section>
+
+  <!-- 间距 -->
+  <section class="g-sec">
+    <h2>3 · 间距（4px 网格 --sp-*）</h2>
+    <p class="g-note">主区块走 token；PC 章节间距 ≥24px；大圆角元素间距 ≥ 阴影扩散半径。</p>
+    <div class="g-sp">
+      <i style="width:var(--sp-2)"></i><span class="g-cap">--sp-2 · 8</span>
+      <i style="width:var(--sp-3)"></i><span class="g-cap">--sp-3 · 12</span>
+      <i style="width:var(--sp-4)"></i><span class="g-cap">--sp-4 · 16</span>
+      <i style="width:var(--sp-5)"></i><span class="g-cap">--sp-5 · 20</span>
+      <i style="width:var(--sp-6)"></i><span class="g-cap">--sp-6 · 24（章节下限）</span>
+      <i style="width:var(--sp-8)"></i><span class="g-cap">--sp-8 · 32</span>
+      <i style="width:var(--sp-10)"></i><span class="g-cap">--sp-10 · 40（主区横向内距）</span>
+      <i style="width:var(--sp-12)"></i><span class="g-cap">--sp-12 · 48</span>
+    </div>
+  </section>
+
+  <!-- 圆角阴影 -->
+  <section class="g-sec">
+    <h2>4 · 圆角与阴影</h2>
+    <div class="g-row">
+      <div style="width:150px;height:80px;border-radius:var(--r);background:var(--panel);box-shadow:var(--shadow-card)"></div>
+      <div style="width:150px;height:80px;border-radius:var(--r-lg);background:var(--panel);box-shadow:var(--shadow-card)"></div>
+      <div style="width:150px;height:80px;border-radius:999px;background:var(--panel);box-shadow:var(--shadow-card)"></div>
+      <div style="width:150px;height:80px;border-radius:var(--r-lg);background:var(--panel);box-shadow:var(--shadow-pop)"></div>
+    </div>
+    <div class="g-cap">--r 18 · 控件/中卡　|　--r-lg 26 · 气泡/主卡　|　999 · 胶囊　|　--shadow-pop · 浮出物</div>
+  </section>
+
+  <!-- 按钮与控件 -->
+  <section class="g-sec">
+    <h2>5 · 按钮与控件状态</h2>
+    <div class="g-states">
+      <figure><figcaption>.btn 默认 / hover / active / disabled（生效：16px 浅面 chip，分层债见 DESIGN.md §8）</figcaption>
+        <div class="g-row"><button class="btn">默认</button><button class="btn" style="color:var(--txt);background:var(--panel)">hover</button><button class="btn" style="transform:translateY(1px) scale(.98)">active</button><button class="btn" disabled>disabled</button></div>
+      </figure>
+      <figure><figcaption>.btn.ghost / .btn.danger（hover 加深）</figcaption>
+        <div class="g-row"><button class="btn ghost">ghost</button><button class="btn danger">danger</button><button class="btn danger" style="color:var(--bad-tint-bright);background:var(--bad-a12)">danger hover</button></div>
+      </figure>
+      <figure><figcaption>.seg（.on = --ac 底 --ac-ink 字）</figcaption>
+        <div class="seg"><button type="button" class="on">考研</button><button type="button">考公</button><button type="button">项目导学</button></div>
+      </figure>
+      <figure><figcaption>.tg 开关（role=switch，aria 同步）</figcaption>
+        <div class="g-row"><button type="button" class="tg on" role="switch" aria-checked="true" aria-label="示例开"></button><button type="button" class="tg" role="switch" aria-checked="false" aria-label="示例关"></button></div>
+      </figure>
+      <figure><figcaption>.input（focus 环 --ac-a35；.sa-bad 红描边）</figcaption>
+        <div style="display:grid;gap:8px"><input class="input" value="白黏土内凹" /><input class="input" placeholder="聚焦看描边" /><input class="input sa-bad" value="校验失败" /></div>
+      </figure>
+      <figure><figcaption>.sd-cell 时段格（40px · silent 禁用；实际尺寸来自网格上下文）</figcaption>
+        <div class="g-row"><button type="button" class="sd-cell" style="width:40px;height:40px" aria-pressed="true" aria-label="可排程"></button><button type="button" class="sd-cell" style="width:40px;height:40px" aria-pressed="false" aria-label="不可排程"></button><button type="button" class="sd-cell silent" style="width:40px;height:40px" disabled aria-disabled="true" aria-label="静默"></button></div>
+      </figure>
+    </div>
+  </section>
+
+  <!-- 提示与反馈 -->
+  <section class="g-sec">
+    <h2>6 · 提示条 · toast · 空态</h2>
+    <div class="g-row" style="align-items:flex-start">
+      <div style="flex:1;min-width:240px;display:grid;gap:8px">
+        <div class="notice">默认提示：白黏土，<b>加粗</b>走 --txt。</div>
+        <div class="notice warn">warn：警示浅染 + tint 字（顺延代价等）。</div>
+        <div class="notice bad">bad：错误浅染（不可行阻断等）。</div>
+        <div class="empty">空态：虚线软留白垫（.empty）</div>
+      </div>
+      <div style="flex:1;min-width:240px;display:grid;gap:8px">
+        <div class="toast g-toast">toast 默认：--panel 胶囊 + --shadow-pop（z-80）</div>
+        <div class="toast warn g-toast">toast.warn</div>
+        <div class="toast bad g-toast">toast.bad</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 卡片与气泡 -->
+  <section class="g-sec">
+    <h2>7 · 卡片 · 气泡 · 弹层</h2>
+    <div class="g-row" style="align-items:flex-start">
+      <div class="ecard" style="flex:1;min-width:260px">
+        <div class="ecard-h"><b>需求画像</b><span class="tag ok">待确认</span></div>
+        <div class="ecard-b">
+          <div class="erow"><span class="k">目标</span><span class="why">E2E 示例 · 计算机（考研）</span></div>
+          <div class="erow"><span class="k">每周</span><span class="why">20 h</span></div>
+        </div>
+        <div class="ecard-f"><button class="btn">按此制订计划</button><button class="btn ghost">继续调整</button></div>
+      </div>
+      <div class="g-msgs" style="flex:1;min-width:260px">
+        <div class="msg a"><div class="txt">.msg.a 裸作用域形态（旧皮）——对话页由页签作用域层着白黏土</div></div>
+        <div class="msg u"><div class="txt">.msg.u 同理；气泡对位：诺瓦薄荷 / 你蜜桃，实机见对话页</div></div>
+        <div class="g-cap">页签作用域着色组件（气泡/chip/composer 等）以实机为准，本页呈现裸形态以演示分层架构（DESIGN.md §1）。</div>
+      </div>
+    </div>
+    <div class="g-sheet-stage" style="margin-top:14px">
+      <section class="sheet" style="width:min(420px,100%)">
+        <header class="sheet-h"><div class="sheet-hd"><div class="sheet-eyebrow">目标 / 新建</div><h2>弹层标题 20/600</h2><p>说明 12.5px --txt3；≤860 变底部抽屉（圆角 24 贴边）。</p></div><button class="sheet-x" aria-label="关闭">×</button></header>
+        <div class="sheet-b">
+          <div class="field"><label>FIELD LABEL · MONO 11</label><input class="input" value="白黏土内凹输入" /><div class="hint">hint 11.5px：输入帮助文字。</div></div>
+          <div class="row2f"><div class="field"><label>日期</label><input class="input mono" value="2027-06-01" /></div><div class="field"><label>小时</label><input class="input mono" value="20" /></div></div>
+          <div class="notice sa-calc">notice.sa-calc：计算预览 12px。</div>
+        </div>
+        <footer class="sheet-f"><button class="btn ghost">取消</button><button class="btn">下一步</button></footer>
+      </section>
+    </div>
+    <div class="g-cap">弹层族已回归黏土皮肤（f26871b）；GL 复活须另建 html.gl-on 作用域皮肤，禁止裸选择器。</div>
+  </section>
+
+  <!-- 折叠与 chip -->
+  <section class="g-sec">
+    <h2>8 · 折叠 · 快捷指令</h2>
+    <section class="fold open"><button type="button" class="fold-h" aria-expanded="true"><span class="fold-i" aria-hidden="true"></span><span class="fold-t">.fold 折叠头（键盘可达）</span><span class="fold-m">状态存 zx.folds</span></button>
+      <div class="fold-b"><div class="g-row"><span class="chip">今天怎么安排</span><span class="chip">这周太乱，帮我重排</span><span class="chip">生成周报</span></div>
+      <div class="g-cap">.chip 实际只在对话页使用并由页签作用域层着色（浅色）；本页为裸作用域形态，以对话页实机为准。</div></div>
+    </section>
+  </section>
+
+  <!-- 禁改清单 -->
+  <section class="g-sec">
+    <h2>9 · 禁改清单（速览，全文见 DESIGN.md §12）</h2>
+    <p class="g-note">:root 外禁硬编码色 · 阶梯外禁新字号/新字重 · 旧覆盖层禁裸选择器复活 · 零第三方运行时依赖 · 禁手改 rhythm.build.js · 禁重绘 IP 资产 · 禁新增视觉偏好开关 · 禁删 aria/焦点环 · 新浮出物 z-index 只准 60–80 · 一切动效可被 data-motion="off" 关闭。</p>
+  </section>
+
+  <footer class="g-cap" style="margin:18px 0 8px">变更流程：改 token/组件 → npm run audit → 同步本页 → npm test + browser-acceptance → 契约文档先行。DESIGN.md 与实现冲突时以源码实测为准。</footer>
+</div>
+</body>
+</html>

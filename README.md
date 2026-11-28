@@ -46,6 +46,6 @@ npm start    # 零第三方依赖，无需 npm install
 - `npm run dev` 启动监听服务；`npm run audit` 运行 CSS 审计
 - 修改 `shared/engine/` 后执行 `npm run build:engine` 生成产物，勿手改 `assets/js/rhythm.build.js`
 
-架构与协作契约详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/HANDOFF.md](docs/HANDOFF.md)、[docs/FRONTEND-CONTRACT.md](docs/FRONTEND-CONTRACT.md)。
+架构与协作契约详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/HANDOFF.md](docs/HANDOFF.md)、[docs/FRONTEND-CONTRACT.md](docs/FRONTEND-CONTRACT.md)；前端设计系统（字号/字重/间距/组件状态/禁改清单）见 [docs/DESIGN.md](docs/DESIGN.md)，活组件库 [docs/design-gallery.html](docs/design-gallery.html)（file:// 双击打开）。
 
 [MIT 许可证](LICENSE)
