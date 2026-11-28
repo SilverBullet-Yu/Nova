@@ -2153,7 +2153,7 @@ body::after{
 .app,html.gl-on .app{background:transparent;}
 .app::after{color:color-mix(in srgb,var(--txt2) 42%,transparent);}
 .topbar{background:var(--topbar-bg);backdrop-filter:blur(18px);}
-.brand,.ctx,.kbd{
+.brand{
   background:rgba(12,31,23,.80);
   border:1px solid var(--line);
   box-shadow:var(--shadow-card);
@@ -2165,7 +2165,9 @@ body::after{
 .brand-stamp{background:var(--peach);color:var(--peach-ink);box-shadow:0 6px 16px color-mix(in srgb,var(--peach) 24%,transparent);}
 .ctx span{color:var(--txt2);}
 .ctx b,.ctx-bench b{color:var(--txt);}
-.kbd{color:var(--txt2);}
+/* .ctx/.kbd 已摘出深色组（2026-11-28 二次核查）：五页签均无页签作用域救援，
+   深玻璃底配黏土深墨字不可读；248/272 行白黏土胶囊基础规则生效。.brand
+   留在组内仅因全部页签被 2285+ 作用域规则覆盖，GL 复活时需一并重审。 */
 .sync{color:var(--txt3);}
 
 .tnav button{color:var(--txt3);}
