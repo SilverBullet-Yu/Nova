@@ -2264,25 +2264,19 @@ body::after{
 .eyebrow::before{background:var(--ac);box-shadow:0 0 12px rgba(143,227,207,.48);}
 .sec-h{border-top-color:var(--line);}
 .sec-h .t{color:var(--txt);}
-.preset,.sa-stats,.sa-rows,.sb-sum{background:rgba(16,36,28,.66);border-color:var(--line);}
-.sa-path,.sb-opt,.notice,.empty,.input,.seg,.tg,.sheet{background:rgba(16,36,28,.78);border-color:var(--line);color:var(--txt);}
-.sa-path:hover,.sb-opt:hover{background:rgba(143,227,207,.09);box-shadow:0 12px 30px rgba(0,0,0,.20);}
-.sb-opt.on{background:rgba(143,227,207,.12);box-shadow:inset 0 0 0 2px rgba(143,227,207,.42);}
-.input{box-shadow:0 1px 0 rgba(255,255,255,.06) inset;}
-.input:focus{background:rgba(16,42,31,.92);box-shadow:0 0 0 2px rgba(143,227,207,.38);}
-.seg{box-shadow:none;}
-.seg button{color:var(--txt3);}
-.seg button+button{border-color:var(--line);}
-.seg button:hover{background:var(--wash-hover);color:var(--txt);}
-.seg button.on{background:var(--ac);color:var(--ac-ink);}
-.sheet{box-shadow:var(--shadow-pop);}
-.sheet-h,.sheet-f{border-color:var(--line);}
+/* 弹层族（sheet/input/seg/notice/sa-*）不走深色玻璃皮：
+   2026-11-28 用户报告「新建目标弹窗没有显示适应」——黏土换皮救回了
+   页签作用域内的表面（brand/topbar/composer/chip），但此处裸选择器
+   级联在后，压过 803 行起的黏土基础规则，弹窗深底配黏土深墨字不可读。
+   裁掉弹层族选择器，黏土基础规则（803-1130 行 .sheet/.input/.seg/
+   .notice/.sa-*/.sb-opt/.empty/.preset）自然生效；GL 舞台若复活，
+   需为弹层另建 html.gl-on 作用域皮肤，不得再用裸选择器。 */
 .sheet-h p,.sheet-eyebrow,.sheet-f,.pref-note{color:var(--txt3);}
 .sheet-x{background:var(--wash-hover);color:var(--txt2);}
 .sheet-x:hover{background:var(--ac);color:var(--ac-ink);}
 .notice.warn{background:rgba(241,196,107,.12);color:var(--warn-tint);}
 .notice.bad{background:rgba(240,122,113,.12);color:var(--bad-tint);}
-.toast{background:rgba(12,31,23,.94);border:1px solid var(--line);color:var(--txt2);box-shadow:var(--shadow-pop);backdrop-filter:blur(18px);}
+/* toast 同弹层族：黏土基础规则（905 行 var(--panel) 胶囊）生效，深皮已裁 */
 /* 保存失败与同步栏分离，窄屏和所有页签都必须可见。 */
 .save-warning{position:fixed;z-index:9999;top:8px;left:50%;transform:translateX(-50%);max-width:calc(100vw - 24px);padding:10px 16px;border:1px solid var(--bad);border-radius:10px;background:var(--home-color-16);color:var(--home-color-4);font-size:14px;line-height:1.4;box-shadow:0 4px 16px rgba(0,0,0,.2)}
 .save-warning[hidden]{display:none}
