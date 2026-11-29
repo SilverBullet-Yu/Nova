@@ -19,13 +19,13 @@ Nova is a classic-script, zero-build frontend that must work from `file://` and 
 
 1. `index.html` for structure, script order, and static `data-gl3d` state.
 2. `assets/css/app.css` for existing tokens, components, breakpoints, and cascade order.
-3. `docs/FRONTEND-CONTRACT.md` and `docs/ARCHITECTURE.md` for current behavior and acceptance boundaries.
+3. `docs/DESIGN.md` for the authoritative design system (tokens, clay shadows, component states, forbidden changes) and `docs/design-gallery.html` for live components; plus `docs/FRONTEND-CONTRACT.md` and `docs/ARCHITECTURE.md` for current behavior and acceptance boundaries.
 4. The named view/flow file and its nearest tests. Do not edit business logic as a styling side effect.
 
 ## Design Rules
 
 - Reuse existing semantic tokens such as `--bg`, `--bg2`, `--panel`, `--txt`, `--txt2`, `--txt3`, `--ac`, `--warn`, `--bad`, `--line`, `--line2`, and spacing/font tokens. Do not hardcode new hex colors in components.
-- Keep the current dark, quiet, mint-accented identity. Fix hierarchy, density, contrast, and alignment rather than introducing a new theme.
+- Keep the current light clay identity: `color-scheme: light`, white panels with three-layer clay shadows (outer colored drop + inner dark + inner bright), large radii (`--r:18px` / `--r-lg:26px`), light background, and the `html[data-tab]` authoritative palette. Mint is a whitelist exception, not the theme. Fix hierarchy, density, contrast, and alignment rather than introducing a new theme.
 - Use full-width sections and restrained framed elements. Avoid nested cards, decorative card stacks, oversized hero copy, gradient orbs, and unrelated visual churn.
 - Typography uses the existing scale and `var(--fs-body)`. Do not scale body text with viewport width. Long labels wrap or truncate without overlapping controls.
 - Every interactive control has visible `:hover`, `:focus-visible`, `:active`, and `disabled` states. Touch targets are at least 44px; secondary actions cannot depend on hover.
