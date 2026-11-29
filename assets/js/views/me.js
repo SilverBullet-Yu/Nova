@@ -11,6 +11,24 @@ window.ZX = window.ZX || {};
   var DAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   var SLOTS = ['08–12', '12–18', '18–22', '22–24'];
 
+  /* ---------- 画像与来源（PRD P0 显式画像基础治理） ----------
+     只展示用户明确提供或确认的画像项与来源，不展示推断；删除走既有
+     remove-goal（source='removed'）与 avail「恢复默认」，无新增写路径。 */
+  function goalSourceLabel(goal) {
+    if (!goal) return '未标注';
+    if (goal.source === 'removed') return '已删除 · 7 天内可恢复';
+    if (goal.source === 'user') return '用户设置';
+    if (goal.source === 'clarify') return '澄清确认';
+    return '未标注';
+  }
+
+  function profileRow(n, value, sub) {
+    return '<div class="row2"><span class="k">' + n + '</span>' +
+      '<span class="v">' + U.esc(String(value)) +
+      (sub ? '<em style="font-style:normal;color:var(--txt3)"> · ' + U.esc(sub) + '</em>' : '') +
+      '</span></div>';
+  }
+
   function me() {
     var S = ZX.state;
     var SET = ZX.flows.settings;
@@ -41,6 +59,21 @@ window.ZX = window.ZX || {};
         '<span class="spacer"></span>' +
         '<button class="btn sd-restore-btn" data-act="trash-restore">恢复已删除数据（剩 ' + trash.daysLeft + ' 天）</button>' +
       '</div>' : '') +
+
+      '<div class="sec-h"><span class="n">00</span><span class="t">画像与来源</span><span class="rule"></span><span class="r">只含你确认的内容</span></div>' +
+      '<div class="panel"><div class="panel-b">' +
+        profileRow('阶段目标',
+          (S.goal && S.goal.source !== 'removed' && S.goal.name && String(S.goal.name).trim())
+            ? String(S.goal.name) : '未设置',
+          goalSourceLabel(S.goal)) +
+        profileRow('每周可用时段',
+          ({ default: '默认模板', user: '用户设置', legacy: '旧版设置' }[S.availSource] || '来源未知'),
+          '编辑与恢复默认见下方「01 可用时段」') +
+        profileRow('时区',
+          (S.placementModel && S.placementModel.timezone) ? S.placementModel.timezone : '未记录',
+          '系统采集 · 参与排程日期计算') +
+        '<p class="pref-note">画像只包含你明确提供或确认的内容；删除阶段目标后不再用于排程、挽救与建议（7 天内可经备份恢复）。不会把统计推断写入画像。</p>' +
+      '</div></div>' +
 
       '<div class="sec-h"><span class="n">01</span><span class="t">可用时段</span><span class="rule"></span><span class="r">7 × 4 时间带</span></div>' +
       '<div class="panel"><div class="panel-b">' +
@@ -93,7 +126,9 @@ window.ZX = window.ZX || {};
             '<button type="button" class="btn" data-act="import-backup">导入完整备份</button>' +
             '<span class="sd-data-n">JSON · 覆盖前保留 7 天恢复 · 不含凭据与旧队列</span></div>' +
           '<div class="sd-danger">' +
-            (S.goal && S.goal.source === 'user' ? '<button class="btn danger" data-act="remove-goal">删除阶段目标</button>' : '') +
+            (S.goal && S.goal.source !== 'removed' && S.goal.name && String(S.goal.name).trim()
+              ? '<button class="btn danger" data-act="remove-goal">删除阶段目标</button>'
+              : '') +
             '<button class="btn danger" data-act="wipe">删除全部数据</button>' +
             '<span class="sd-danger-n">删除本机业务数据，旧队列与待复核记录保留隔离 · 7 天内可恢复</span>' +
           '</div>'
