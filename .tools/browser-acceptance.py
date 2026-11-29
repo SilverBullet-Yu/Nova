@@ -2178,8 +2178,8 @@ def run_optional_a8(browser, server_origin: str) -> None:
         file_page, file_errors = open_page(context, label + "-file", FILE_URL)
         file_page.locator("#rail button[data-tab='today']").click()
         before_sessions = file_page.evaluate("ZX.state.sessions.length")
-        file_page.locator("[data-act='start']").first.wait_for(state="visible", timeout=10000)
-        file_page.locator("[data-act='start']").first.click()
+        file_page.locator("[data-act='start']:visible").first.wait_for(state="visible", timeout=10000)
+        file_page.locator("[data-act='start']:visible").first.click()
         evidence["fileStartClicked"] = True
         file_page.wait_for_function("!!ZX.state.running", timeout=10000)
         file_page.locator("[data-act='finish']").first.wait_for(state="visible", timeout=10000)
