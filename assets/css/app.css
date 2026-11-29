@@ -549,8 +549,8 @@ h1 .sub{font-family:var(--sans);font-size:13px;font-weight:400;color:var(--txt3)
   box-shadow:var(--shadow-card);
 }
 .tt-head,.tt-row{
-  display:grid;align-items:center;gap:12px;
-  grid-template-columns:30px minmax(0,1fr) 92px 56px 48px max-content;
+  display:grid;align-items:center;gap:8px;
+  grid-template-columns:30px minmax(0,1fr) 84px 56px 48px max-content;
 }
 .tt-head{padding:9px 14px;border-bottom:1px solid var(--line);background:var(--acbg)}
 .tt-h{font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;color:var(--ac);opacity:.9}
@@ -593,6 +593,8 @@ h1 .sub{font-family:var(--sans);font-size:13px;font-weight:400;color:var(--txt3)
 .c-wt{color:var(--txt3)}
 .tt-m{display:none;margin:4px 0 0;font-size:11.5px;color:var(--txt3);font-variant-numeric:tabular-nums}
 .c-act{display:flex;align-items:center;gap:6px;justify-content:flex-end}
+/* 任务行按钮收窄水平内距：操作列是 max-content 轨道，给标题列（1fr）让位 */
+.c-act .btn{padding:0 11px}
 /* 折叠区内的副表：去上规与投影，弱化为归档层级 */
 .tt-sub{border-top-width:1px;box-shadow:none;background:transparent}
 .tt-sub .tt-head{background:transparent}
