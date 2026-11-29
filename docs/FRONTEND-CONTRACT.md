@@ -46,7 +46,7 @@
 4. GL 模块：`assets/js/gl/engine.js` → `background.js` → `nav.js` → `mascot3d.js` → `stage.js`（后四项同属 `assets/js/gl/`）。此时注册模块，实际初始化在 `main.js` 完成 DOM 启动之后。
 5. 业务基础：`assets/js/mascot-inline.js` → `util.js` → `ui.js` → `api.js` → `engine.js` → `state.js`（后五项同属 `assets/js/`）。
 6. 视图：`assets/js/views/today.js` → `plan.js` → `data.js` → `me.js`（同目录）。
-7. 工作流：`shared/workflow.js` → `assets/js/assistant.js` → `assets/js/flows/replan.js` → `clarify.js` → `goal.js` → `rescue.js` → `exec.js` → `planedit.js` → `settings.js`（后六项同属 `assets/js/flows/`）。
+7. 工作流：`shared/workflow.js` → `assets/js/assistant.js` → `assets/js/flows/replan.js` → `clarify.js` → `goal.js` → `rescue.js` → `exec.js` → `planedit.js` → `settings.js` → `agent-tools.js`（后七项同属 `assets/js/flows/`）。
 8. 首页摘要：`assets/js/home-summary.js`。
 9. 装配：`assets/js/main.js`；仅当 `data-gl3d="on"` 且 `window.ZX_GL` 存在时调用 GL 初始化。
 
@@ -61,6 +61,7 @@
 | `exec.js` | `ZX.flows.exec` | 执行记录：暂停 / 继续、部分完成、跳过与恢复、补录；`metrics()` 是全站 KPI 唯一口径 | `PCTS` 25 / 50 / 75 / 100；`FEELS` 顺利 / 吃力 / 分心 / 疲惫；`REASONS` 临时有事 / 状态不好 / 任务过难 / 其他；`MIN_EST` 15 |
 | `planedit.js` | `ZX.flows.planedit` | 计划页日程块：v3 按具体日期/分段拖拽、普通/弹性容量校验、锁定与逐条否决；legacy 保留 `dayAssign` 星期模式 | v3 使用 `placementModel.days`；legacy 使用 `DAYS`/`ORIGIN` 与 `dailyCapMin` |
 | `settings.js` | `ZX.flows.settings` | 可用时段 7×4 网格、批量操作、CSV 导出、`nova-backup` v1 完整 JSON 导出 / 校验导入、覆盖前 7 天 trash、删除全部数据（7 天可恢复）、字号 | `SLOTS` 08–12 / 12–18 / 18–22 / 22–24；`SLOT_H` 4 / 6 / 4 / 0；`TTL` 7 天；备份不含 token / 旧队列 |
+| `agent-tools.js` | `ZX.flows.agentTools` | 受限工具目录与语义路由（PRD P0）：关键词未命中时经 `/api/llm/route` 将自然语言映射到白名单意图（`SEMANTIC_NAMES` 9 项）；目录由 `assistant.js` INTENTS 的 `name/desc/examples` 生成并剥掉执行体；确认/撤销/演示入口有意不在目录内；未配置（E5010）/ 失败 / unknown 一律回落关键词兜底，旧路径零变化 | `SEMANTIC_NAMES`：rescue_request / goal_new / adjust_time / replan_request / weekly_report / mood_support / feasibility_check / start_timer / today_plan |
 
 ### 2.3 视图模块 `assets/js/views/`
 
@@ -86,6 +87,7 @@
 | POST | `/api/replan` | 四级重排预览计算；失败走本地产物，不创建业务草案 |
 | POST | `/api/llm/clarify` | 多轮需求澄清，输出归一画像 |
 | POST | `/api/llm/analyze` | 画像分析与任务拆解建议，不产出排程块 |
+| POST | `/api/llm/route` | 语义意图路由：白名单目录内选意图，目录外归一 `unknown`；命中仅指回既有 flow |
 
 `/api/attribute` 仅由服务端保留，前端不调用；归因走本机 `ZX.engine.attributeNow` → `Rhythm.attribute`。以下旧业务接口与数据**仅服务端保留，前端不使用**：`GET /api/state`、`POST /api/plan/review`、`POST /api/replan/confirm`、`POST /api/replan/undo`、`POST /api/sync/ops`。前端不得恢复 `getState` / `adopt` / `flush` / `stagePlan` / 服务端 review / confirm / undo / syncOps 调用；重排确认和撤销均在本机完成，服务端 `draftId` 不参与业务确认。字段级历史契约见 `docs/HANDOFF.md` 第 5 节。
 

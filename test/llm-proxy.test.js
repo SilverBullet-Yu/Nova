@@ -372,3 +372,120 @@ test('HTTP 层：401 先于业务；未配置 503 E5010；输出非法 502 E5012
     await server.close();
   }
 });
+
+/* ── 语义路由 routeIntent（PRD P0 受限工具目录） ─────────────────────── */
+
+const ROUTE_CATALOG = [
+  { name: 'replan_request', desc: '重新排程或调整落后的计划', examples: ['这周落下了'] },
+  { name: 'weekly_report', desc: '查看周报与复盘', examples: [] }
+];
+
+test('routeIntent：命中目录意图，返回归一结果', async () => {
+  setLlmEnv();
+  stubFetch('{"intent":"replan_request","reply":"好的，帮你看重排"}');
+  try {
+    const r = await llm.routeIntent('这周落下了怎么办', ROUTE_CATALOG);
+    assert.equal(r.intent, 'replan_request');
+    assert.equal(r.reply, '好的，帮你看重排');
+    assert.equal(r.catalogSize, 2);
+  } finally { restoreFetch(); clearLlmEnv(); }
+});
+
+test('routeIntent：目录外输出一律归一 unknown，reply 清空', async () => {
+  setLlmEnv();
+  stubFetch('{"intent":"wipe_all_data","reply":"正在删除全部数据"}');
+  try {
+    const r = await llm.routeIntent('帮我把所有数据删掉', ROUTE_CATALOG);
+    assert.equal(r.intent, 'unknown');
+    assert.equal(r.reply, '');
+  } finally { restoreFetch(); clearLlmEnv(); }
+});
+
+test('routeIntent：非法 JSON → E5012；未配置 → E5010 且不发起请求', async () => {
+  setLlmEnv();
+  stubFetch('这不是 JSON');
+  try {
+    const e = await errCode(llm.routeIntent(' hi ', ROUTE_CATALOG));
+    assert.equal(e.code, 'E5012');
+  } finally { restoreFetch(); }
+  clearLlmEnv();
+  let fetched = false;
+  globalThis.fetch = () => { fetched = true; return Promise.resolve({ ok: true, json: () => Promise.resolve({}) }); };
+  try {
+    const e2 = await errCode(llm.routeIntent('hi', ROUTE_CATALOG));
+    assert.equal(e2.code, 'E5010');
+    assert.equal(fetched, false);
+  } finally { restoreFetch(); }
+});
+
+test('routeIntent：入参校验 E1001（空文本 / 超长 / 目录非法 / 名称重复）', async () => {
+  setLlmEnv();
+  globalThis.fetch = () => { throw new Error('must not fetch'); };
+  try {
+    /* 参数校验为同步 throw，必须以函数形式传入 assert.rejects */
+    await assert.rejects(() => llm.routeIntent('', ROUTE_CATALOG), (e) => e.code === 'E1001');
+    await assert.rejects(() => llm.routeIntent('x'.repeat(501), ROUTE_CATALOG), (e) => e.code === 'E1001');
+    await assert.rejects(() => llm.routeIntent('hi', []), (e) => e.code === 'E1001');
+    await assert.rejects(() => llm.routeIntent('hi', [{ name: '', desc: '' }]), (e) => e.code === 'E1001');
+    await assert.rejects(() => llm.routeIntent('hi', [
+      { name: 'a', desc: '' }, { name: 'a', desc: '' }
+    ]), (e) => e.code === 'E1001');
+    await assert.rejects(() => llm.routeIntent('hi', 'not-array'), (e) => e.code === 'E1001');
+  } finally { restoreFetch(); clearLlmEnv(); }
+});
+
+test('HTTP 层：/api/llm/route 401 先于业务；E5012→502；正常 200；未配置 503', async () => {
+  clearLlmEnv();
+  const server = await start(0, '127.0.0.1');
+  try {
+    const noAuth = await fetch(server.url + '/api/llm/route', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'hi' })
+    });
+    assert.equal(noAuth.status, 401);
+
+    const session = await (await fetch(server.url + '/api/auth/session', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
+    })).json();
+    const auth = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + session.token };
+
+    /* 缺 text → E1001（不依赖 LLM 配置） */
+    const noText = await fetch(server.url + '/api/llm/route', {
+      method: 'POST', headers: auth, body: JSON.stringify({ catalog: ROUTE_CATALOG })
+    });
+    assert.equal(noText.status, 400);
+    assert.equal((await noText.json()).error.code, 'E1001');
+
+    /* 已配置但输出非法 → E5012 → 502 */
+    setLlmEnv();
+    stubFetch('垃圾输出');
+    const bad = await fetch(server.url + '/api/llm/route', {
+      method: 'POST', headers: auth,
+      body: JSON.stringify({ text: '落下了', catalog: ROUTE_CATALOG })
+    });
+    assert.equal(bad.status, 502);
+    assert.equal((await bad.json()).error.code, 'E5012');
+
+    /* 正常 → 200 */
+    stubFetch('{"intent":"weekly_report","reply":"看看这周"}');
+    const ok = await fetch(server.url + '/api/llm/route', {
+      method: 'POST', headers: auth,
+      body: JSON.stringify({ text: '这周学得怎么样', catalog: ROUTE_CATALOG })
+    });
+    assert.equal(ok.status, 200);
+    const okBody = await ok.json();
+    assert.equal(okBody.intent, 'weekly_report');
+
+    /* 未配置 → 503 E5010 */
+    clearLlmEnv();
+    const unconf = await fetch(server.url + '/api/llm/route', {
+      method: 'POST', headers: auth,
+      body: JSON.stringify({ text: 'hi', catalog: ROUTE_CATALOG })
+    });
+    assert.equal(unconf.status, 503);
+    assert.equal((await unconf.json()).error.code, 'E5010');
+  } finally {
+    restoreFetch();
+    clearLlmEnv();
+    await server.close();
+  }
+});

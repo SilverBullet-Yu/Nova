@@ -129,6 +129,7 @@
 | POST | `/api/sync/ops` | **仅服务端保留，前端不使用** | 需 | `ops` 必填数组；每条须有非空字符串 `opId`、`entity`、`field`，`entityId` 为字符串或安全整数（允许空串，落在 `''` 合并桶）；`clientTs` 可选有限数值 | `{ accepted: [opId], serverSeq }` | E4010, E1001, E4002, E4030, E4290 |
 | POST | `/api/llm/clarify` | 使用（理解） | 需 | `messages` 必填数组（≤40 条，每条 `role` 为 `user`/`assistant`，`content` 非空字符串）；`profile` 可选对象 | `{ reply, profile, done, missing }`；`profile` 为服务端归一后的白名单画像；`done=true` 时槽位必齐 | E4010, E1001, E5010, E5011, E5012, E4290 |
 | POST | `/api/llm/analyze` | 使用（分析建议） | 需 | `profile` 必填对象（goalName/deadline/weeklyH/goalType 齐备）；`history` 可选对象（前端发送聚合近况快照，口径见 §6 澄清条目） | `{ summary, demandH, weeklyH, tasks[{s,title,est,weight}], risks[], advice }`；不含排程块；`est` 15–240、`weight` 0–1、条目 ≤8 | E4010, E1001, E5010, E5011, E5012, E4290 |
+| POST | `/api/llm/route` | 使用（语义路由） | 需 | `text` 必填非空字符串（≤500 字）；`catalog` 必填数组（1–24 条，每条 `name` 非空唯一 ≤40 字、`desc` ≤120 字、`examples` ≤4 项各 ≤40 字；目录由前端 `flows/agent-tools.js` 白名单生成） | `{ intent, reply, catalogSize }`；`intent` 只能是目录内名称，目录外 / 缺失一律归一 `unknown` 且 `reply` 为空串；命中结果仅指回既有 flow（全部带确认/撤销），不新增写路径 | E4010, E1001, E5010, E5011, E5012, E4290 |
 
 路径不存在返回 `E2001`；路径存在但方法不符返回 `E1001`。
 
@@ -151,7 +152,7 @@
 | E5012 | 502 | LLM 输出无法解析为合法结构 | 是 |
 | E9001 | 500 | 未分类异常 | 是 |
 
-限流（阈值随 `server/api/routes.js` 路由注册表的 `limit` 元数据声明，单进程固定窗口，单位 次/60 秒）：`POST /api/auth/session` 60（按来源 IP 隔离）、`POST /api/sync/ops` 60、`POST /api/replan` 与 `POST /api/replan/confirm` 各 12；`POST /api/replan/undo` 当前未配置限流（2026-11-24 用户确认保持现状；前端不调用，部署层保护仍属运维边界）、`POST /api/feasibility` 与 `POST /api/schedule` 与 `POST /api/plan/review` 与 `POST /api/attribute` 各 30、`POST /api/llm/clarify` 与 `POST /api/llm/analyze` 各 10（LLM 有外部成本，从严）；`GET /api/health` 与 `GET /api/state` 不限流。超限返回 `E4290` 与 `Retry-After` 响应头，不排队、不自动重试。
+限流（阈值随 `server/api/routes.js` 路由注册表的 `limit` 元数据声明，单进程固定窗口，单位 次/60 秒）：`POST /api/auth/session` 60（按来源 IP 隔离）、`POST /api/sync/ops` 60、`POST /api/replan` 与 `POST /api/replan/confirm` 各 12；`POST /api/replan/undo` 当前未配置限流（2026-11-24 用户确认保持现状；前端不调用，部署层保护仍属运维边界）、`POST /api/feasibility` 与 `POST /api/schedule` 与 `POST /api/plan/review` 与 `POST /api/attribute` 各 30、`POST /api/llm/clarify` 与 `POST /api/llm/analyze` 与 `POST /api/llm/route` 各 10（LLM 有外部成本，从严）；`GET /api/health` 与 `GET /api/state` 不限流。超限返回 `E4290` 与 `Retry-After` 响应头，不排队、不自动重试。
 
 ## 6. 本地主数据与前端通信约定
 
@@ -160,10 +161,10 @@
 - **跨标签页冲突**：保存前重读存储并与本页最后持久化的业务快照比较；外部业务变更、删除或非法元数据会拒绝写入并置粘滞 `overlayConflict`。`storage` 事件同步检测本页未保存修改；仅元数据变化且业务相同时接受新 revision。冲突页暂停保存、删除、重排确认/撤销，提示先导出本页备份再刷新；刷新后按当前存储恢复。导入失败回滚先重读当前值，只在仍等于旧值或本次已验证/尝试写入值时恢复；另一页的新写入/删除优先保留，意外当前 raw 不覆盖并进入加载熔断。支持 Web Locks 的浏览器以 `nova-local-overlay` 串行化导入、删除与恢复事务；不支持时使用 fail-closed 顺序检查。不可读 overlay 的强制替换只允许当前 raw 仍等于本次加载的不可读 raw，另一页已修复为有效 overlay 时拒绝覆盖。显式删除先预检，失败时恢复本次回收站写入；损坏/未来版本可显式删除。删除已执行但回读异常时保留 trash 并提示刷新核查。trash 清理与恢复成功后只删除本次读到的 raw；恢复同时还原 `consecutiveZeroDays`、`interrupted`、`rescueRecord`，快照统一布尔化。修复可读的未来版本时保留原 revision 并递增，非法 JSON 无法取得 revision。这不是 localStorage 原子 CAS，不承诺多页同时读写的线性一致性。
 - **关键状态事务**：`ZX.state.transact()` 先克隆业务与计时相关状态，执行变更并检查 `saveOverlay()`；失败时恢复内存，且仅当当前存储仍是旧值或本次尝试/验证值时才回滚 raw，外部写入优先保留。目标生效、重排确认、执行记录/跳过/恢复/补录、计划改期/锁定/逐条否决均走该原语。它是补偿回滚，不替代 IndexedDB 原子事务。
 - **重排否决与澄清重试**：确认后的压缩/顺延 diff 渲染 `data-veto` 按钮，绑定当前 `draftId` 与 `planVersion`；旧卡或快照不足时整笔拒绝。`goal.apply()` 返回 `Promise<boolean>`，澄清仅在排程提交成功后结束会话；失败保留建议与 draft，并渲染绑定 revision/planVersion 的重试卡，计划变化后旧卡失效。澄清的拆解建议请求附 `history` 聚合快照（`clarify.js` 的 `historySnapshot()`）：近 7 天有效/补录投入分钟、有记录天数、记录条数，重排采纳/总数，连续断更天数与归因计数；**仅聚合数值与产品固定枚举键，不含任务标题、正文或科目名**，供 LLM 调整节奏与风险，不影响排程计算。
-- 入口 `assets/js/api.js`，普通计算请求统一 3000 ms `AbortController` 预算；LLM 请求（`/api/llm/clarify`、`/api/llm/analyze`）使用独立 30000 ms 预算（2026-11-28 产品裁决），与服务端 `LLM_TIMEOUT_MS` 缺省值对齐；客户端预算固定，服务端把 `LLM_TIMEOUT_MS` 调高到 30s 以上时客户端仍先中断并按超时降级（测试 `test/api-boundaries.test.js` 锁定两条预算）。`BASE` 取 `window.__ZX_API_BASE__`（去掉末尾斜杠），否则 `http`/`https` 用同源 `location.origin`，`file://` 用 `http://127.0.0.1:8787`。
+- 入口 `assets/js/api.js`，普通计算请求统一 3000 ms `AbortController` 预算；LLM 请求（`/api/llm/clarify`、`/api/llm/analyze`、`/api/llm/route`）使用独立 30000 ms 预算（2026-11-28 产品裁决），与服务端 `LLM_TIMEOUT_MS` 缺省值对齐；客户端预算固定，服务端把 `LLM_TIMEOUT_MS` 调高到 30s 以上时客户端仍先中断并按超时降级（测试 `test/api-boundaries.test.js` 锁定两条预算）。`BASE` 取 `window.__ZX_API_BASE__`（去掉末尾斜杠），否则 `http`/`https` 用同源 `location.origin`，`file://` 用 `http://127.0.0.1:8787`。
 - **启动与恢复联网**：`main.js` 的 `probeBackend()` 与 `online` 监听只调用 `/api/health`。健康状态仅表示计算可达性；不调用 `getState` / `adopt` / `flush` / `stagePlan` / review / confirm / undo / syncOps，不触发 op 上行或计划自动复核。
 - 凭证：计算请求按需经 `POST /api/auth/session` 取得 `{ token, userId, expiresAt }`，存 `zx.auth_token`；本地按 `expiresAt` 预判过期，401 时清空并重签一次，不循环重试。仅 health / auth 不带凭证，其余当前计算请求带 Bearer。凭证不进入业务备份，也不是本地主数据身份。
-- 当前允许的计算调用：`/api/feasibility`、`/api/schedule`、`/api/replan`、`/api/llm/clarify`、`/api/llm/analyze`。`assets/js/engine.js` 对可行性 / 排程 / 重排采用服务端优先、失败或结构不合约定走同一 `assets/js/rhythm.build.js`，并记录 `ZX.engine.source`；本机产物缺失须提示重建，不静默换语义。`feasibilityNow` / `attributeNow` 直接使用本地产物；`/api/attribute` 仅服务端保留，前端不使用。
+- 当前允许的计算调用：`/api/feasibility`、`/api/schedule`、`/api/replan`、`/api/llm/clarify`、`/api/llm/analyze`、`/api/llm/route`。`assets/js/engine.js` 对可行性 / 排程 / 重排采用服务端优先、失败或结构不合约定走同一 `assets/js/rhythm.build.js`，并记录 `ZX.engine.source`；本机产物缺失须提示重建，不静默换语义。`feasibilityNow` / `attributeNow` 直接使用本地产物；`/api/attribute` 仅服务端保留，前端不使用。
 - **本机确认与撤销**：重排预览可来自服务端计算或本机引擎，但确认只写本机 overlay。快照保存确认前后的 `tasks`、`dayAssign`、`locks`、`placementModel`，以及 `afterTasks` / `afterDayAssign` / `afterLocks` / `afterPlacementModel`；撤销前发现任何后续独立修改，或旧快照缺少冲突信息，整笔拒绝且不标记 `undone`。服务端 `/api/replan/confirm`、`/api/replan/undo` 与 `draftId` 仅服务端保留，前端不使用。
 - **旧队列隔离**：`zx.op_queue` 原字节保留、只读；`queueOp()` 不再写，`pendingCount()` 恒为 0，`legacyPendingCount()` 只统计旧 `pending` 并显示「N 项已隔离」。`flushQueue()` 是兼容空操作，返回 `status='isolated'`、`sent=0`，不发网络请求。删除本机业务数据也不移除旧队列。
 - **旧待复核计划**：`zx.pending_plan` 原样保留，只提供读取入口；不自动复核、不上送、不改变本机计划，删除本机业务数据时仍保留隔离。`zx.server_plan_version` 是历史遗留，当前前端不读不写。

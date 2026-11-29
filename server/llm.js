@@ -1,11 +1,14 @@
 'use strict';
 /* 诺瓦 Nova · LLM 理解与分析层
  *
- * 定位（架构裁决 2026-11-22）：LLM 只承担两件事——
+ * 定位（架构裁决 2026-11-22；2026-11-29 增补语义路由）：LLM 只承担三件事——
  *   1. 多轮澄清（clarifyTurn）：从模糊诉求到结构化需求画像，逐层追问；
- *   2. 分析建议（analyzeProfile）：画像 → 科目拆解 / 周投入建议 / 风险提示。
+ *   2. 分析建议（analyzeProfile）：画像 → 科目拆解 / 周投入建议 / 风险提示；
+ *   3. 语义路由（routeIntent）：关键词未命中的自然语言 → 受限白名单意图
+ *      （目录由前端 agent-tools.js 传入，目录外一律归一 unknown）。
  * 输出一律为结构化 JSON 并经 schema 归一；R 值判定与排程仍由 shared/engine/
- * 纯函数执行（可解释可复现不变，LLM 不产出任何排程块）。
+ * 纯函数执行（可解释可复现不变，LLM 不产出任何排程块、不新增写路径——
+ * 路由命中触发的既有 flow 全部自带确认与撤销）。
  *
  * 接入：OpenAI 兼容协议（POST {base}/chat/completions），服务商三要素走环境
  * 变量（LLM_BASE_URL / LLM_API_KEY / LLM_MODEL），key 只在服务端进程内，
@@ -312,6 +315,82 @@ function analyzeProfile(profile, history) {
     .then((content) => normalizeSuggestion(parseJsonContent(content), p));
 }
 
+/* ── 语义路由：未命中关键词的自然语言 → 白名单意图 ────────────────────
+   目录由前端受限工具目录（agent-tools.js）生成并传入，服务端不持有业务
+   flow 清单。LLM 只能从目录中选 intent；目录外 / 缺失 / 格式非法一律
+   归一为 unknown，由前端回落关键词兜底。LLM 不产出任何排程块，也不直接
+   触发写操作——命中后触发的是既有 flow，全部带确认与撤销（PRD P0）。 */
+const MAX_ROUTE_TEXT = 500;
+const MAX_ROUTE_REPLY = 120;
+const MAX_CATALOG = 24;
+
+const ROUTE_SYSTEM = [
+  '你是「诺瓦」的意图识别模块。根据学生输入的一句话，从下方目录中选出最匹配的一个意图。',
+  '',
+  '规则：',
+  '- intent 只能是目录中的名称；没有合适意图时输出 "unknown"，不要猜。',
+  '- 目录之外的能力（闲聊、查资料、代写作业、任何未列出的操作）一律 unknown。',
+  '- reply 是触发该意图前对学生说的一句话：自然、简短（不超过 80 字）、不复述目录；unknown 时 reply 为空字符串。',
+  '- 学生情绪表达优先归入情绪意图，而不是硬套业务意图。',
+  '',
+  '只输出一个 JSON 对象，不要输出任何其他文本，格式：',
+  '{"intent":"目录中的名称或 unknown","reply":"…"}'
+].join('\n');
+
+/* 目录校验：name 唯一非空、desc/examples 字符串；返回裁剪后的安全目录 */
+function normalizeCatalog(catalog) {
+  if (!Array.isArray(catalog) || !catalog.length || catalog.length > MAX_CATALOG) {
+    throw new ApiError('E1001', '意图目录必须是 1–' + MAX_CATALOG + ' 条');
+  }
+  const seen = new Set();
+  const out = [];
+  for (const item of catalog) {
+    const name = str(isObj(item) ? item.name : '').slice(0, 40);
+    if (!name || seen.has(name)) throw new ApiError('E1001', '意图目录存在空的或重复的 intent 名称');
+    seen.add(name);
+    out.push({
+      name: name,
+      desc: str(isObj(item) ? item.desc : '').slice(0, 120),
+      examples: Array.isArray(item.examples)
+        ? item.examples.filter((e) => typeof e === 'string' && e.trim()).map((e) => e.trim().slice(0, 40)).slice(0, 4)
+        : []
+    });
+  }
+  return out;
+}
+
+function routeIntent(text, catalog) {
+  /* 校验走 Promise 链（与 analyzeProfile 同形态）：调用方（HTTP handler 与
+     前端）只处理 rejected Promise，不感知同步 throw */
+  return Promise.resolve().then(() => {
+    const t = str(text);
+    if (!t) throw new ApiError('E1001', '缺少待路由文本');
+    if (t.length > MAX_ROUTE_TEXT) throw new ApiError('E1001', '待路由文本超过 ' + MAX_ROUTE_TEXT + ' 字上限');
+    const cat = normalizeCatalog(catalog);
+    const prompt = [
+      { role: 'system', content: ROUTE_SYSTEM },
+      {
+        role: 'system',
+        content: '意图目录：\n' + cat.map((c) =>
+          '- ' + c.name + '：' + c.desc +
+          (c.examples.length ? '。例：「' + c.examples.join('」「') + '」' : '')
+        ).join('\n')
+      },
+      { role: 'user', content: t }
+    ];
+    return chat(prompt, { temperature: 0.1 }).then((content) => {
+      const data = parseJsonContent(content);
+      const intent = str(data.intent).slice(0, 40);
+      const known = cat.some((c) => c.name === intent) ? intent : 'unknown';
+      return {
+        intent: known,
+        reply: known === 'unknown' ? '' : str(data.reply).slice(0, MAX_ROUTE_REPLY),
+        catalogSize: cat.length
+      };
+    });
+  });
+}
+
 module.exports = {
   configured: configured,
   chat: chat,
@@ -319,5 +398,6 @@ module.exports = {
   normalizeProfile: normalizeProfile,
   profileMissing: profileMissing,
   clarifyTurn: clarifyTurn,
-  analyzeProfile: analyzeProfile
+  analyzeProfile: analyzeProfile,
+  routeIntent: routeIntent
 };

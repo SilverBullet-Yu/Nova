@@ -239,6 +239,7 @@ window.ZX = window.ZX || {};
      使用独立 30s 预算（LLM_TIMEOUT），普通计算仍走 TIMEOUT 3s */
   function llmClarify(p) { return call('POST', '/api/llm/clarify', p || {}, { timeout: LLM_TIMEOUT }); }
   function llmAnalyze(p) { return call('POST', '/api/llm/analyze', p || {}, { timeout: LLM_TIMEOUT }); }
+  function llmRoute(p) { return call('POST', '/api/llm/route', p || {}, { timeout: LLM_TIMEOUT }); }
 
   ZX.api = {
     /* op 队列键名的单一事实源（settings.js 的 wipe 也按此键清队列） */
@@ -252,6 +253,7 @@ window.ZX = window.ZX || {};
     health: health,
     llmClarify: llmClarify,
     llmAnalyze: llmAnalyze,
+    llmRoute: llmRoute,
 
     /* op 队列 */
     queueOp: queueOp,

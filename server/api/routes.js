@@ -359,6 +359,17 @@ function createRouter(store, auth) {
     return llm.analyzeProfile(b.profile, isPlainObject(b.history) ? b.history : null);
   }
 
+  /* ── POST /api/llm/route ──
+     语义意图路由：未命中关键词的自然语言 → 白名单意图。目录（catalog）由
+     前端受限工具目录生成并随请求传入，服务端不持有业务 flow 清单；目录外
+     输出一律归一 unknown。命中结果只指回既有 flow（全部带确认/撤销），
+     LLM 不获得任何新写路径（PRD P0 受限工具目录）。 */
+  function llmRouteRoute(body) {
+    const b = needObject(body);
+    needString(b.text, 'text');
+    return llm.routeIntent(b.text, b.catalog || []);
+  }
+
   /* ── 路由注册表（单一事实源）───────────────────────────────────────────
    * 路径、处理器、是否免鉴权（public）与限流阈值（limit）集中声明，
    * main.js 的鉴权与限流编排只读本表元数据——避免「路由 / 免鉴权名单 / 限流表」
@@ -379,7 +390,8 @@ function createRouter(store, auth) {
     'POST /api/attribute': { public: false, limit: L(30, 60000), handler: function (ctx) { return attributeRoute(ctx.body); } },
     'POST /api/sync/ops': { public: false, limit: L(60, 60000), handler: function (ctx) { return syncOpsRoute(ctx.body, ctx.userId); } },
     'POST /api/llm/clarify': { public: false, limit: L(10, 60000), handler: function (ctx) { return llmClarifyRoute(ctx.body); } },
-    'POST /api/llm/analyze': { public: false, limit: L(10, 60000), handler: function (ctx) { return llmAnalyzeRoute(ctx.body); } }
+    'POST /api/llm/analyze': { public: false, limit: L(10, 60000), handler: function (ctx) { return llmAnalyzeRoute(ctx.body); } },
+    'POST /api/llm/route': { public: false, limit: L(10, 60000), handler: function (ctx) { return llmRouteRoute(ctx.body); } }
   };
 
   /**

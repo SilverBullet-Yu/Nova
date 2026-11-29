@@ -153,20 +153,31 @@ window.ZX = window.ZX || {};
   }
 
   /* ---------- 意图路由 ----------
-     重排三态（预览 / 确认 / 撤销）在 flows/replan.js，路由经运行时查找解耦 */
+     重排三态（预览 / 确认 / 撤销）在 flows/replan.js，路由经运行时查找解耦。
+     name/desc/examples 供语义路由（flows/agent-tools.js）生成受限目录：
+     确认/撤销/演示入口有意不带 name——短关键词必命中，语义路由不提供旁路 */
   var INTENTS = [
     { k: ['确认重排', '确认放弃'], run: function () { if (ZX.flows.replan) ZX.flows.replan.confirmReplan(); } },
     { k: ['演示挽救', '挽救演示'], run: demoRescueFlow },
-    { k: ['我断了四天', '断了', '中断', '挽救', '没打开'], run: rescueFlow },
-    { k: ['新建目标', '定目标', '改目标'], run: goalFlow },
+    { k: ['我断了四天', '断了', '中断', '挽救', '没打开'], name: 'rescue_request',
+      desc: '中断学习后想恢复', examples: ['我断了四天没学', '好几天没打开了'], run: rescueFlow },
+    { k: ['新建目标', '定目标', '改目标'], name: 'goal_new',
+      desc: '新建或修改学习目标', examples: ['我想准备考研', '帮我定个目标'], run: goalFlow },
     { k: ['撤销', '恢复', '撤回'], run: function () { if (ZX.flows.replan) ZX.flows.replan.undoReplan(); } },
-    { k: ['多给', '加时间', '延长一点'], run: adjustMath },
-    { k: ['重排', '落下', '落后', '来不及', '崩'], run: function () { if (ZX.flows.replan) ZX.flows.replan.replanFlow(); } },
-    { k: ['周报', '复盘', '这周怎么样'], run: weeklyFlow },
-    { k: ['累', '状态不好', '没精神', '压力', '疲惫'], run: tiredFlow },
-    { k: ['可行', 'r值', '来得及吗', '合理吗', '评估'], run: feasibilityFlow },
-    { k: ['开始', '计时', '专注'], run: startFlow },
-    { k: ['今天', '学什么', '安排', '干嘛', '任务'], run: todayFlow }
+    { k: ['多给', '加时间', '延长一点'], name: 'adjust_time',
+      desc: '调整目标时间或科目时长', examples: ['数学多给两小时'], run: adjustMath },
+    { k: ['重排', '落下', '落后', '来不及', '崩'], name: 'replan_request',
+      desc: '重新排程或调整落后的计划', examples: ['这周落下了', '进度跟不上怎么办'], run: function () { if (ZX.flows.replan) ZX.flows.replan.replanFlow(); } },
+    { k: ['周报', '复盘', '这周怎么样'], name: 'weekly_report',
+      desc: '查看周报与复盘', examples: ['这周学得怎么样'], run: weeklyFlow },
+    { k: ['累', '状态不好', '没精神', '压力', '疲惫'], name: 'mood_support',
+      desc: '状态不好时给降载建议', examples: ['最近很累学不进去'], run: tiredFlow },
+    { k: ['可行', 'r值', '来得及吗', '合理吗', '评估'], name: 'feasibility_check',
+      desc: '评估目标可行性', examples: ['我的计划来得及吗'], run: feasibilityFlow },
+    { k: ['开始', '计时', '专注'], name: 'start_timer',
+      desc: '开始计时执行任务', examples: ['开始学习'], run: startFlow },
+    { k: ['今天', '学什么', '安排', '干嘛', '任务'], name: 'today_plan',
+      desc: '查看今日安排', examples: ['今天该干嘛'], run: todayFlow }
   ];
 
   function route(text) {
@@ -183,6 +194,12 @@ window.ZX = window.ZX || {};
       if (hit) break;
     }
     if (hit) hit.run(text);
+    else if (ZX.flows && ZX.flows.agentTools && typeof ZX.flows.agentTools.route === 'function') {
+      /* 关键词未命中 → 受限语义路由（LLM 白名单意图）；不可用/未命中回落兜底 */
+      ZX.flows.agentTools.route(text, INTENTS).then(function (handled) {
+        if (!handled) fallback();
+      });
+    }
     else fallback();
   }
 
