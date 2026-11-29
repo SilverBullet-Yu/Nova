@@ -89,6 +89,7 @@ window.ZX = window.ZX || {};
     S.pausedAt = null;
     S.pausedTotal = 0;
     overWarned = false;
+    restWarned = false;
     if (typeof S.saveTimer === 'function') S.saveTimer();
     ZX.render();
     if (!t) return;
@@ -99,6 +100,10 @@ window.ZX = window.ZX || {};
 
   /* 超预估轻提示：每次计时只提示一次，不重复打扰（时间盲视信号） */
   var overWarned = false;
+  /* 超专注休息提示（批次 4）：连续计时 ≥90 分钟轻提示一次；90 分钟在引擎
+     maxContiguousMin 150 之内，是对齐引擎精神的合理休息点 */
+  var restWarned = false;
+  var REST_HINT_MIN = 90;
 
   function tickTimer() {
     var S = ZX.state;
@@ -116,6 +121,11 @@ window.ZX = window.ZX || {};
         overWarned = true;
         ZX.ui.toast('已超过预估 ' + overMin + ' 分钟。可以继续，也可以现在收尾记录。', '');
       }
+    }
+    /* 超专注保护：连续 90 分钟轻提示休息，每次计时只提示一次 */
+    if (!restWarned && sec >= REST_HINT_MIN * 60) {
+      restWarned = true;
+      ZX.ui.toast('已经连续 ' + REST_HINT_MIN + ' 分钟了。可以休息几分钟再回来，这里不会丢。', '');
     }
     el.textContent = text;
   }

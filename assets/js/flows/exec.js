@@ -108,6 +108,28 @@ window.ZX = window.ZX || {};
     return tasksToday().filter(isActive);
   }
 
+  /* 连续有记录天数（正向锚点）：从今天往回数连续有 session 的日子。
+     今天还没有记录不打断（从昨天起算，今天还没过完）；
+     补录也算记录；无任何记录返回 0，不制造「0 天」的刺眼提示。 */
+  function streakDays() {
+    var S = ZX.state;
+    var days = {};
+    (S.sessions || []).forEach(function (s) {
+      if (!s) return;
+      var key = U.dayKey(s.startAt || s.endAt);
+      if (key) days[key] = true;
+    });
+    var d = new Date();
+    d.setHours(0, 0, 0, 0);
+    if (!days[U.isoDay(d)]) d.setDate(d.getDate() - 1);
+    var n = 0;
+    while (n < 365 && days[U.isoDay(d)]) {
+      n++;
+      d.setDate(d.getDate() - 1);
+    }
+    return n;
+  }
+
   function colorOf(t) {
     var S = ZX.SUBJ || {};
     return (S[t.s] && S[t.s].c) ? S[t.s].c : 'var(--txt3)';
@@ -818,6 +840,7 @@ window.ZX = window.ZX || {};
   ZX.flows.exec = {
     metrics: metrics,
     activeTasks: activeTasks,
+    streakDays: streakDays,
     elapsedMin: elapsedMin,
     record: record,
     openRecord: openRecord,

@@ -19,6 +19,8 @@ window.ZX = window.ZX || {};
     if (goal.source === 'removed') return '已删除 · 7 天内可恢复';
     if (goal.source === 'user') return '用户设置';
     if (goal.source === 'clarify') return '澄清确认';
+    /* 种子示例目标（g_2027 · 考研 demo）：如实标注，不冒充用户设置 */
+    if (!goal.source && goal.id === 'g_2027') return '示例数据 · 可清空后换成自己的目标';
     return '未标注';
   }
 

@@ -116,6 +116,9 @@ window.ZX = window.ZX || {};
     if (window.ZX_GL_NAV && ZX_GL_NAV.setActive) ZX_GL_NAV.setActive(ZX.state.tab);
   };
 
+  /* 测试锚点：开场问候（streak / 示例计划标注） */
+  ZX.greetingHtml = greetingHtml;
+
   /* 对话是主页面签：顶栏「诺瓦」入口与主导航都只是切到该页，无覆盖层状态。
      聊天 DOM 持久（消息历史在 #chat 内），不参与 #view 重绘。 */
   ZX.render = function (options) {
@@ -314,8 +317,9 @@ window.ZX = window.ZX || {};
   /* ---------- 启动 ---------- */
   /* 开场问候：时段、姓名、已记录项、剩余量与权重最高项全部取自当前 state，不写死。
      扉页化构图：问候独立大字行（.greet-hi），关键数字荧光笔划重点（.hl 静态用法），
-     立绘放大一档——开篇即漫画扉页 */
-  function greetingHtml() {
+     立绘放大一档——开篇即漫画扉页。
+     seedMode：首次打开（尚无本地数据）时如实标注示例计划，并提供换自己的目标入口。 */
+  function greetingHtml(seedMode) {
     var S = ZX.state;
     var h = new Date().getHours();
     var greet = h < 11 ? '上午好' : h < 18 ? '下午好' : '晚上好';
@@ -334,8 +338,18 @@ window.ZX = window.ZX || {};
     var p2 = heavy
       ? '当前未完成任务按截止时间与权重字段排序；未启用历史行为模型，不推断个人高效时段。'
       : '当前没有可执行的未完成任务。';
+    /* 正向锚点（批次 4）：连续记录天数，无记录时不显示「0 天」 */
+    var streak = (ZX.flows.exec.streakDays && ZX.flows.exec.streakDays()) || 0;
+    var streakHtml = streak > 0
+      ? '<p>连续 <b class="hl">' + streak + '</b> 天有记录，节奏已经长出来了。</p>'
+      : '';
+    var seedHtml = seedMode
+      ? '<p>当前是<b>示例计划</b>（考研 demo 数据）。说「新建目标」，或到「我的」页清空示例，换成你自己的计划。</p>'
+      : '';
     return '<img class="msg-mascot" src="assets/img/mascot-v4.svg" width="132" height="116" alt="诺瓦" />' +
-      '<p class="greet-hi">' + greet + '，' + U.esc(S.user.name) + '。</p><p>' + rest + '</p><p>' + p2 + '要先开始，还是先说这周的情况？</p>';
+      '<p class="greet-hi">' + greet + '，' + U.esc(S.user.name) + '。</p><p>' + rest + '</p>' +
+      streakHtml + seedHtml +
+      '<p>' + p2 + '要先开始，还是先说这周的情况？</p>';
   }
 
   function boot() {
@@ -354,10 +368,13 @@ window.ZX = window.ZX || {};
     }).join('');
 
     initRail();
+    /* 首次使用探测（批次 4）：必须在首次 ZX.render 落盘之前读取，
+       之后种子即被当作本地数据写入，无法再区分 */
+    var firstRunSeed = !(window.localStorage && window.localStorage.getItem('zx.overlay'));
     var restoredTimer = (typeof ZX.state.restoreTimer === 'function') ? ZX.state.restoreTimer() : null;
     ZX.render();
 
-    ZX.assistant.say(greetingHtml(), '日程 · 本地');
+    ZX.assistant.say(greetingHtml(firstRunSeed), '日程 · 本地');
 
     /* 刷新后计时恢复（ADHD 改善批次 2）：回到任务上下文；跨日丢弃则提示补录 */
     setTimeout(function () {

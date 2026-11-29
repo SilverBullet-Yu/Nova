@@ -142,22 +142,37 @@ test('tickTimer：超预估并入计时文本，每次计时只轻提示一次',
   const app = loadAssistant({});
   app.ZX.state = {
     running: 't1',
-    timerStart: app.clock.ms - 90 * 60000,
+    // 75 分钟：超过 60 分预估但未到 90 分休息点，隔离超预估分支
+    timerStart: app.clock.ms - 75 * 60000,
     pausedAt: null,
     pausedTotal: 0,
     tasks: [{ id: 't1', est: 60 }]
   };
   app.ZX.assistant.tickTimer();
-  assert.equal(app.timerEl.textContent, '90:00 · 已超 30 分');
+  assert.equal(app.timerEl.textContent, '75:00 · 已超 15 分');
   assert.equal(app.toasts.length, 1);
-  assert.match(app.toasts[0], /已超过预估 30 分钟/);
+  assert.match(app.toasts[0], /已超过预估 15 分钟/);
   assert.match(app.toasts[0], /可以继续，也可以现在收尾记录/);
   app.ZX.assistant.tickTimer();
   assert.equal(app.toasts.length, 1, '同一任务不应重复提示');
-  assert.equal(app.timerEl.textContent, '90:00 · 已超 30 分');
+  assert.equal(app.timerEl.textContent, '75:00 · 已超 15 分');
 });
 
 test('tickTimer：未超预估保持 MM:SS 口径，est=0 不进入超时分支', () => {
+  const app = loadAssistant({});
+  app.ZX.state = {
+    running: 't1',
+    timerStart: app.clock.ms - 60 * 60000,
+    pausedAt: null,
+    pausedTotal: 0,
+    tasks: [{ id: 't1', est: 0 }]
+  };
+  app.ZX.assistant.tickTimer();
+  assert.equal(app.timerEl.textContent, '60:00');
+  assert.equal(app.toasts.length, 0);
+});
+
+test('tickTimer：连续 90 分钟轻提示休息，每次计时只提示一次', () => {
   const app = loadAssistant({});
   app.ZX.state = {
     running: 't1',
@@ -167,6 +182,9 @@ test('tickTimer：未超预估保持 MM:SS 口径，est=0 不进入超时分支'
     tasks: [{ id: 't1', est: 0 }]
   };
   app.ZX.assistant.tickTimer();
-  assert.equal(app.timerEl.textContent, '90:00');
-  assert.equal(app.toasts.length, 0);
+  assert.equal(app.toasts.length, 1);
+  assert.match(app.toasts[0], /连续 90 分钟/);
+  assert.match(app.toasts[0], /这里不会丢/);
+  app.ZX.assistant.tickTimer();
+  assert.equal(app.toasts.length, 1, '休息提示不应重复');
 });
