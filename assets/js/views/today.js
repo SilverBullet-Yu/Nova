@@ -152,6 +152,50 @@ window.ZX = window.ZX || {};
     return Math.min(100, Math.max(0, (min - TL_FROM) / TL_SPAN * 100));
   }
 
+  /* 「现在」时刻：仅落在带内时显示。标签「现在 HH:MM」居中需两侧各约 30px，
+     贴边（<7% / >93%）时与帽注两端文字共享 0 间距带、且会出面板框——
+     此时只保留线与菱形标记，时刻可从下方刻度读出 */
+  function nowLabel(pos, now) {
+    return (pos > 7 && pos < 93)
+      ? '<b>现在 ' + U.pad2(now.getHours()) + ':' + U.pad2(now.getMinutes()) + '</b>'
+      : '';
+  }
+
+  function nowSpanHtml() {
+    var now = new Date();
+    var nowMin = now.getHours() * 60 + now.getMinutes();
+    if (nowMin <= TL_FROM || nowMin >= TL_TO) return '';
+    var pos = tlPos(nowMin);
+    return '<span class="tl-now" style="left:' + pos.toFixed(2) + '%">' + nowLabel(pos, now) + '</span>';
+  }
+
+  /* 活指针：今日页可见期间每分钟重定位「现在」标记（main.js 秒级循环调用）。
+     只改已有 DOM，不触发渲染与落盘；跨入 / 跨出时间带时补插或移除标记。 */
+  var lastNowMin = null;
+  function updateNow() {
+    var S = ZX.state;
+    if (!S || S.tab !== 'today') { lastNowMin = null; return; }
+    var now = new Date();
+    var nowMin = now.getHours() * 60 + now.getMinutes();
+    if (lastNowMin === nowMin) return;
+    lastNowMin = nowMin;
+    var el = document.querySelector('.tl-now');
+    if (nowMin <= TL_FROM || nowMin >= TL_TO) {
+      if (el && el.parentNode) el.parentNode.removeChild(el);
+      return;
+    }
+    if (!el) {
+      var track = document.querySelector('.tl-track');
+      if (!track || !document.createElement) return;
+      el = document.createElement('span');
+      el.className = 'tl-now';
+      track.appendChild(el);
+    }
+    var pos = tlPos(nowMin);
+    if (el.style) el.style.left = pos.toFixed(2) + '%';
+    el.innerHTML = nowLabel(pos, now);
+  }
+
   function tlBlk(span, cls, color, label, title) {
     var left = tlPos(span[0]);
     var right = tlPos(span[1]);
@@ -189,19 +233,8 @@ window.ZX = window.ZX || {};
       label += (label ? '；' : '') + '弹性位 ' + S.buffer.time;
       blocks += tlBlk(buf, 'buf', '', '弹性位', '弹性位 ' + S.buffer.time + ' · 刻意留空' + (S.buffer.free ? '' : ' · 已占用'));
     }
-    /* 现在时刻：仅落在带内时显示。标签「现在 HH:MM」居中需两侧各约 30px，
-       贴边（<7% / >93%）时与帽注两端文字共享 0 间距带、且会出面板框——
-       此时只保留线与菱形标记，时刻可从下方刻度读出 */
-    var now = new Date();
-    var nowMin = now.getHours() * 60 + now.getMinutes();
-    var nowHtml = '';
-    if (nowMin > TL_FROM && nowMin < TL_TO) {
-      var pos = tlPos(nowMin);
-      var lab = (pos > 7 && pos < 93)
-        ? '<b>现在 ' + U.pad2(now.getHours()) + ':' + U.pad2(now.getMinutes()) + '</b>'
-        : '';
-      nowHtml = '<span class="tl-now" style="left:' + pos.toFixed(2) + '%">' + lab + '</span>';
-    }
+    /* 现在时刻：带内显示（见 nowSpanHtml / updateNow） */
+    var nowHtml = nowSpanHtml();
     return '<div class="tl" role="img" aria-label="今日时间带：' + U.esc(label || '暂无排程') + '">' +
       '<div class="tl-cap"><span class="t">今日骨架</span>' +
         '<span class="d">' + (done ? '已记录 ' + done + ' 项 · ' : '') + '任务落在空档 · 弹性位刻意留白</span>' +
@@ -342,5 +375,6 @@ window.ZX = window.ZX || {};
 
   ZX.views = ZX.views || {};
   ZX.views.today = today;
+  ZX.views.today.updateNow = updateNow;
 
 })(window.ZX);

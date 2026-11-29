@@ -362,7 +362,11 @@ window.ZX = window.ZX || {};
       ZX.assistant.say('<p style="color:var(--txt3);font-size:11px">提示：说一句话，诺瓦会驱动顶栏的「今日 / 计划 / 数据」工作台。点下方快捷语句，或直接输入「重排」「周报」「撤销」「数学多给两小时」。</p>', '');
     }, 520);
 
-    setInterval(function () { if (ZX.state.running) ZX.assistant.tickTimer(); }, 1000);
+    /* 秒级循环：计时走秒 + 今日页「现在」指针每分钟重定位（updateNow 内部按分钟去抖） */
+    setInterval(function () {
+      if (ZX.state.running) ZX.assistant.tickTimer();
+      ZX.views.today.updateNow();
+    }, 1000);
 
     /* GL 舞台（全量重构）：WebGL+CSS3D 双渲染器接管视觉层。
        初始化失败时 engine 自动置 html[data-gl3d="off"]，以上 DOM 逻辑原样运行（零损失降级）。

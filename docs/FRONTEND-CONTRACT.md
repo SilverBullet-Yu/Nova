@@ -20,7 +20,7 @@
 | `assets/js/api.js` | 健康检查、Bearer 凭证与计算接口；旧 op 队列只读隔离，不提供业务状态读写（`ZX.api`） |
 | `assets/js/engine.js` | 计算桥接：可行性 / 排程 / 重排后端优先 → 同一本地产物兜底；确认与撤销只走本机纯函数（`ZX.engine`） |
 | `assets/js/state.js` | 全局状态与派生计算（`ZX.state`）；种子来自 `shared/data/seed.js` |
-| `assets/js/assistant.js` | 对话消息、意图路由与对话内流程（`ZX.assistant`）；重排域路由转发到 `flows/replan.js` |
+| `assets/js/assistant.js` | 对话消息、意图路由与对话内流程（`ZX.assistant`）；计时走秒与超预估信号（超过预估把「已超 N 分」并入计时文本，每次计时只轻提示一次）；重排域路由转发到 `flows/replan.js` |
 | `assets/js/main.js` | 引导、事件委托、页签切换、启动序列（`ZX.render` / `ZX.setTab` / `ZX.renderRail`） |
 | `assets/css/app.css` | 唯一样式来源；顶部 `:root` 块为视觉配置区 |
 | `assets/js/rhythm.build.js` | 生成产物（`scripts/build-engine.js` → `shared/engine/*.js`），禁止手改 |
@@ -69,7 +69,7 @@
 
 | 模块 | 挂载点 | 职责 |
 |---|---|---|
-| `today.js` | `ZX.views.today` | 今日页：KPI、07:00–23:00 时间带、任务表、弹性位、已记录 / 已跳过折叠区；「今日暂缓（未改期）」独立展示并可恢复 |
+| `today.js` | `ZX.views.today` | 今日页：KPI、07:00–23:00 时间带（「现在」指针随当前时间每分钟重定位，跨入 / 跨出时间带自动补插或移除，不触发渲染与落盘）、任务表、弹性位、已记录 / 已跳过折叠区；「今日暂缓（未改期）」独立展示并可恢复 |
 | `plan.js` | `ZX.views.plan` | 计划页：可行性 R 与刻度、学期节律带、未来 7 天负载周图、本周日程块；暂缓项独立展示并可恢复，不占普通日程块 |
 | `data.js` | `ZX.views.data` | 数据页：本周概览、三段式周报（结论 / 依据 / 已执行）、趋势、科目结构与偏差归因 |
 | `me.js` | `ZX.views.me` | 我的页：画像与来源治理区（阶段目标 / 每周可用时段 / 时区，逐项来源可见，只含用户明确提供或确认的内容，不展示推断）、可用时段、通知策略、数据与隐私（导出 / 删除）、显示与动效；删除阶段目标入口覆盖 `user` / `clarify` 来源与旧数据（`removed` 不再提供） |

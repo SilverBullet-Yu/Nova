@@ -88,6 +88,7 @@ window.ZX = window.ZX || {};
     S.timerStart = Date.now();
     S.pausedAt = null;
     S.pausedTotal = 0;
+    overWarned = false;
     ZX.render();
     if (!t) return;
     say('<p>计时已开始：<b>' + U.esc(t.title) + '</b>。目标 ' + U.hm(t.est) + '，结束时会记录实际时长与完成度。' +
@@ -95,12 +96,27 @@ window.ZX = window.ZX || {};
         '<p style="color:var(--txt3);font-size:11px">演示环境可直接点「按预估记录」完成，不必真等 ' + U.hm(t.est) + '；中途离开可以暂停，暂停不计入时长。</p>', '计时 · 进行中');
   }
 
+  /* 超预估轻提示：每次计时只提示一次，不重复打扰（时间盲视信号） */
+  var overWarned = false;
+
   function tickTimer() {
     var S = ZX.state;
     var el = document.getElementById('timer');
     if (!el || !S.timerStart) return;
     var sec = Math.floor(elapsedMs() / 1000);
-    el.textContent = U.pad2(Math.floor(sec / 60)) + ':' + U.pad2(sec % 60);
+    var text = U.pad2(Math.floor(sec / 60)) + ':' + U.pad2(sec % 60);
+    /* 超过预估：并入计时文本持续可见；过界时轻提示一次，给「继续 / 收尾」两个选项 */
+    var t = S.tasks.filter(function (x) { return x.id === S.running; })[0];
+    var estSec = t ? U.num(t.est, 0) * 60 : 0;
+    if (estSec > 0 && sec > estSec) {
+      var overMin = Math.floor((sec - estSec) / 60);
+      text += ' · 已超 ' + overMin + ' 分';
+      if (!overWarned) {
+        overWarned = true;
+        ZX.ui.toast('已超过预估 ' + overMin + ' 分钟。可以继续，也可以现在收尾记录。', '');
+      }
+    }
+    el.textContent = text;
   }
 
   function finishTask(id, useEst) {
