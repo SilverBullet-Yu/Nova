@@ -95,7 +95,7 @@ window.ZX = window.ZX || {};
     if (!t) return;
     say('<p>计时已开始：<b>' + U.esc(t.title) + '</b>。目标 ' + U.hm(t.est) + '，结束时会记录实际时长与完成度。' +
         (restored ? '　该项此前在「已跳过」里，已恢复。' : '') + '</p>' +
-        '<p style="color:var(--txt3);font-size:11px">演示环境可直接点「按预估记录」完成，不必真等 ' + U.hm(t.est) + '；中途离开可以暂停，暂停不计入时长。</p>', '计时 · 进行中');
+        '<p style="color:var(--txt3);font-size:11px">演示环境可直接点「按预估」完成，不必真等 ' + U.hm(t.est) + '；中途离开可以暂停，暂停不计入时长。</p>', '计时 · 进行中');
   }
 
   /* 超预估轻提示：每次计时只提示一次，不重复打扰（时间盲视信号） */
@@ -110,24 +110,50 @@ window.ZX = window.ZX || {};
     var el = document.getElementById('timer');
     if (!el || !S.timerStart) return;
     var sec = Math.floor(elapsedMs() / 1000);
-    var text = U.pad2(Math.floor(sec / 60)) + ':' + U.pad2(sec % 60);
-    /* 超过预估：并入计时文本持续可见；过界时轻提示一次，给「继续 / 收尾」两个选项 */
+    el.textContent = U.pad2(Math.floor(sec / 60)) + ':' + U.pad2(sec % 60);
+    /* 超过预估：在任务行备注行持续显示「已超 N 分」。
+       不并进计时文本——任务行是 grid 布局，操作列 max-content，
+       计时文本变长会把标题列挤压成竖条；备注行在 1fr 列内可换行 */
     var t = S.tasks.filter(function (x) { return x.id === S.running; })[0];
     var estSec = t ? U.num(t.est, 0) * 60 : 0;
-    if (estSec > 0 && sec > estSec) {
-      var overMin = Math.floor((sec - estSec) / 60);
-      text += ' · 已超 ' + overMin + ' 分';
-      if (!overWarned) {
-        overWarned = true;
-        ZX.ui.toast('已超过预估 ' + overMin + ' 分钟。可以继续，也可以现在收尾记录。', '');
-      }
+    var over = estSec > 0 && sec > estSec;
+    if (over && !overWarned) {
+      overWarned = true;
+      ZX.ui.toast('已超过预估 ' + Math.floor((sec - estSec) / 60) + ' 分钟。可以继续，也可以现在收尾记录。', '');
     }
+    var row = el.closest ? el.closest('.tt-row') : null;
+    if (row) syncOverMark(row, over ? Math.floor((sec - estSec) / 60) : 0);
     /* 超专注保护：连续 90 分钟轻提示休息，每次计时只提示一次 */
     if (!restWarned && sec >= REST_HINT_MIN * 60) {
       restWarned = true;
       ZX.ui.toast('已经连续 ' + REST_HINT_MIN + ' 分钟了。可以休息几分钟再回来，这里不会丢。', '');
     }
-    el.textContent = text;
+  }
+
+  /* 维护运行行备注里的超预估标记：overMin>0 建立/更新，否则移除；
+     标记所在备注行由本函数动态创建时带 data-dyn，撤标记时一并回收 */
+  function syncOverMark(row, overMin) {
+    var mark = row.querySelector('.sc-over');
+    if (!overMin) {
+      if (mark && mark.parentNode) mark.parentNode.removeChild(mark);
+      var dyn = row.querySelector('.tt-note[data-dyn]');
+      if (dyn && !dyn.children.length && dyn.parentNode) dyn.parentNode.removeChild(dyn);
+      return;
+    }
+    if (!mark) {
+      var note = row.querySelector('.tt-note');
+      if (!note) {
+        note = document.createElement('p');
+        note.className = 'tt-note';
+        note.setAttribute('data-dyn', '1');
+        var main = row.querySelector('.c-main');
+        (main || row).appendChild(note);
+      }
+      mark = document.createElement('span');
+      mark.className = 'sc-over';
+      note.appendChild(mark);
+    }
+    mark.textContent = '已超 ' + overMin + ' 分';
   }
 
   function finishTask(id, useEst) {

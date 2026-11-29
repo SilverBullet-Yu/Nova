@@ -277,7 +277,7 @@ window.ZX = window.ZX || {};
             '<span class="timer" id="timer">00:00</span>' +
             '<button class="btn" data-sc="pause" data-id="' + U.esc(t.id) + '">' + (paused ? '继续' : '暂停') + '</button>' +
             '<button class="btn" data-act="finish" data-id="' + U.esc(t.id) + '">结束</button>' +
-            '<button class="btn ghost" data-act="done" data-id="' + U.esc(t.id) + '">按预估记录</button>';
+            '<button class="btn ghost" data-act="done" data-id="' + U.esc(t.id) + '">按预估</button>';
     } else {
       act = '<button class="btn" data-act="start" data-id="' + U.esc(t.id) + '">开始</button>' +
             '<button class="btn ghost" data-sc="skip" data-id="' + U.esc(t.id) + '">跳过</button>' +

@@ -20,7 +20,7 @@
 | `assets/js/api.js` | 健康检查、Bearer 凭证与计算接口；旧 op 队列只读隔离，不提供业务状态读写（`ZX.api`） |
 | `assets/js/engine.js` | 计算桥接：可行性 / 排程 / 重排后端优先 → 同一本地产物兜底；确认与撤销只走本机纯函数（`ZX.engine`） |
 | `assets/js/state.js` | 全局状态与派生计算（`ZX.state`）；种子来自 `shared/data/seed.js` |
-| `assets/js/assistant.js` | 对话消息、意图路由与对话内流程（`ZX.assistant`）；计时走秒与超预估信号（超过预估把「已超 N 分」并入计时文本，每次计时只轻提示一次）与超专注保护（连续 90 分钟轻提示休息，每次计时只提示一次）；通知策略应用内闭环（`startupNotices`：打开应用时快照检查，会话内至多提示一条，时段 > 每日 > 周报，22:00–08:00 静默）与现在时段查询（`currentSlotTask`）；重排域路由转发到 `flows/replan.js` |
+| `assets/js/assistant.js` | 对话消息、意图路由与对话内流程（`ZX.assistant`）；计时走秒与超预估信号（超过预估在任务行备注行显示「已超 N 分」标记，计时文本保持 MM:SS——操作列是 max-content 轨道，长文本会挤压标题列；每次计时只轻提示一次）与超专注保护（连续 90 分钟轻提示休息，每次计时只提示一次）；通知策略应用内闭环（`startupNotices`：打开应用时快照检查，会话内至多提示一条，时段 > 每日 > 周报，22:00–08:00 静默）与现在时段查询（`currentSlotTask`）；重排域路由转发到 `flows/replan.js` |
 | `assets/js/main.js` | 引导、事件委托、页签切换、启动序列（`ZX.render` / `ZX.setTab` / `ZX.renderRail`）；开场问候（`ZX.greetingHtml`，测试锚点）含连续记录正向锚点与首次打开的示例计划标注（`zx.overlay` 不存在时探测，须在首次落盘前读取） |
 | `assets/css/app.css` | 唯一样式来源；顶部 `:root` 块为视觉配置区 |
 | `assets/js/rhythm.build.js` | 生成产物（`scripts/build-engine.js` → `shared/engine/*.js`），禁止手改 |

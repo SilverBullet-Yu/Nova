@@ -64,15 +64,41 @@ function loadToday(clock) {
 }
 
 function loadAssistant(clock) {
-  const timerEl = el();
   const toasts = [];
+  // 运行行桩：已有 .tt-note 备注行；appendChild 拦截 sc-over 标记供断言
+  const note = {
+    children: [],
+    appendChild(c) {
+      c.parentNode = note;
+      note.children.push(c);
+      if (c.className === 'sc-over') row._mark = c;
+    },
+    removeChild(c) {
+      const i = note.children.indexOf(c);
+      if (i >= 0) note.children.splice(i, 1);
+      c.parentNode = null;
+      if (row._mark === c) row._mark = null;
+    }
+  };
+  const row = {
+    _mark: null,
+    querySelector(sel) {
+      if (sel === '.sc-over') return this._mark;
+      if (sel === '.tt-note') return note;
+      return null;
+    }
+  };
+  const timerEl = { textContent: '', closest: () => row };
+  const document = {
+    getElementById: (id) => (id === 'timer' ? timerEl : null),
+    createElement: () => ({ className: '', textContent: '', parentNode: null })
+  };
   const ZX = { ui: { toast: (text) => toasts.push(text) } };
-  const document = { getElementById: (id) => (id === 'timer' ? timerEl : null) };
   const sandbox = { window: { ZX }, ZX, document, console: { error: () => {} } };
   const fixed = makeClock(sandbox, clock);
   H.installUtil(sandbox);
   vm.runInNewContext(fs.readFileSync(require.resolve('../assets/js/assistant.js'), 'utf8'), sandbox);
-  return { ZX, timerEl, toasts, clock: fixed };
+  return { ZX, timerEl, toasts, clock: fixed, note, row };
 }
 
 test('updateNow：今日页带内创建「现在」指针并写入时刻', () => {
@@ -138,7 +164,7 @@ test('updateNow：非今日页跳过；带外移除已有指针；跨带进入�
   assert.match(track.children[0].innerHTML, /现在 09:00/);
 });
 
-test('tickTimer：超预估并入计时文本，每次计时只轻提示一次', () => {
+test('tickTimer：超预估写入行内备注标记（不撑计时列），轻提示一次', () => {
   const app = loadAssistant({});
   app.ZX.state = {
     running: 't1',
@@ -149,13 +175,16 @@ test('tickTimer：超预估并入计时文本，每次计时只轻提示一次',
     tasks: [{ id: 't1', est: 60 }]
   };
   app.ZX.assistant.tickTimer();
-  assert.equal(app.timerEl.textContent, '75:00 · 已超 15 分');
+  assert.equal(app.timerEl.textContent, '75:00', '计时文本保持 MM:SS，不并入超时文本');
+  const mark = app.note.children.find((c) => c.className === 'sc-over');
+  assert.ok(mark, '备注行应出现超预估标记');
+  assert.equal(mark.textContent, '已超 15 分');
   assert.equal(app.toasts.length, 1);
   assert.match(app.toasts[0], /已超过预估 15 分钟/);
   assert.match(app.toasts[0], /可以继续，也可以现在收尾记录/);
   app.ZX.assistant.tickTimer();
   assert.equal(app.toasts.length, 1, '同一任务不应重复提示');
-  assert.equal(app.timerEl.textContent, '75:00 · 已超 15 分');
+  assert.equal(app.note.children.find((c) => c.className === 'sc-over').textContent, '已超 15 分');
 });
 
 test('tickTimer：未超预估保持 MM:SS 口径，est=0 不进入超时分支', () => {
@@ -170,6 +199,7 @@ test('tickTimer：未超预估保持 MM:SS 口径，est=0 不进入超时分支'
   app.ZX.assistant.tickTimer();
   assert.equal(app.timerEl.textContent, '60:00');
   assert.equal(app.toasts.length, 0);
+  assert.equal(app.note.children.some((c) => c.className === 'sc-over'), false);
 });
 
 test('tickTimer：连续 90 分钟轻提示休息，每次计时只提示一次', () => {
