@@ -134,6 +134,7 @@
 | `zx.pending_plan` | 旧待复核计划原样保留，不自动复核、不上送；删除本机业务数据时仍保留隔离 |
 | `zx.server_plan_version` | 历史遗留版本键；当前前端不读不写，不作本机计划真值 |
 | `zx.ui_prefs` | `util.js` 管理 `grid`、`glow`、`motion`、`font`；首帧内联脚本只写这四项，`gl3d` 不再读取（3D 由运行时闸门控制） |
+| `zx.timer` | 计时瞬态（`running` / `timerStart` / `pausedAt` / `pausedTotal` / `savedAt`），设备级独立键；启动 `restoreTimer()` 恢复，跨日 / 任务退役 / 数据无效时丢弃并清键；不属业务主数据，不进完整备份 |
 | `zx.trash` / `zx.flash` | 删除全部数据或备份导入覆盖前的 7 天恢复快照，以及删除后的一次性提示 |
 
 overlay 损坏、格式 / 版本无效、v3 元数据、v3 必填业务快照缺字段、落点模型或业务结构不符、未来 `version>3` 会保留原键并暂停覆盖；旧 v1/v2 无模型证据时保持 legacy，不反推日期或从 `total-buf` 猜容量。显式导入有效备份或确认删除才解除熔断。保存失败会单独告警。启动只恢复本机 overlay；启动与 `online` 只探测 health，不拉取或接收服务端状态。

@@ -354,9 +354,21 @@ window.ZX = window.ZX || {};
     }).join('');
 
     initRail();
+    var restoredTimer = (typeof ZX.state.restoreTimer === 'function') ? ZX.state.restoreTimer() : null;
     ZX.render();
 
     ZX.assistant.say(greetingHtml(), '日程 · 本地');
+
+    /* 刷新后计时恢复（ADHD 改善批次 2）：回到任务上下文；跨日丢弃则提示补录 */
+    setTimeout(function () {
+      if (restoredTimer && restoredTimer.restored) {
+        ZX.assistant.say('<p>回到<b>' + U.esc(restoredTimer.title) + '</b>，计时已恢复：已计时 ' +
+          U.hm(restoredTimer.minutes) + (restoredTimer.paused ? '（当前暂停中）' : '') +
+          '。可以继续，也可以结束记录。</p>', '计时 · 恢复');
+      } else if (restoredTimer && restoredTimer.discarded && restoredTimer.reason === 'crossday') {
+        ZX.assistant.say('<p>上次的计时跨了天，已不做恢复。需要时可在今日页补录这段时间。</p>', '计时 · 恢复');
+      }
+    }, 260);
 
     setTimeout(function () {
       ZX.assistant.say('<p style="color:var(--txt3);font-size:11px">提示：说一句话，诺瓦会驱动顶栏的「今日 / 计划 / 数据」工作台。点下方快捷语句，或直接输入「重排」「周报」「撤销」「数学多给两小时」。</p>', '');

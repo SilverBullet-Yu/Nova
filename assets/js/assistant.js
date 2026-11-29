@@ -89,6 +89,7 @@ window.ZX = window.ZX || {};
     S.pausedAt = null;
     S.pausedTotal = 0;
     overWarned = false;
+    if (typeof S.saveTimer === 'function') S.saveTimer();
     ZX.render();
     if (!t) return;
     say('<p>计时已开始：<b>' + U.esc(t.title) + '</b>。目标 ' + U.hm(t.est) + '，结束时会记录实际时长与完成度。' +
@@ -125,14 +126,16 @@ window.ZX = window.ZX || {};
     if (!t || t.done || t.skipped || t.deferred || t.abandoned || t.substituted) return;
     var exec = ZX.flows.exec;
 
-    /* 结束（有计时）→ 记录弹层：完成度 / 状态；按预估记录 → 直接 100% */
-    if (!useEst && S.running === id) {
-      exec.openRecord(id);
+    /* 「按预估记录」是显式按钮，用户已确认按 100% 记 */
+    if (useEst) {
+      exec.commitRecord(id, t.est, 100, '', Date.now() - t.est * 60000, Date.now());
       return;
     }
 
-    /* 计时结束路径已在上方进入 openRecord 弹层；此处只处理按预估直接记录。 */
-    exec.commitRecord(id, t.est, 100, '', Date.now() - t.est * 60000, Date.now());
+    /* 「结束」一律进记录弹层：有计时按实测预填；
+       没有计时（未开始 / 计时丢失且未恢复）由 openRecord 转补录，
+       分钟与完成度由用户填写，不代记 100% */
+    exec.openRecord(id);
   }
 
   /* ---------- 弹性位占用 / 释放（真交互） ----------

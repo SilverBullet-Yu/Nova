@@ -395,6 +395,7 @@ window.ZX = window.ZX || {};
     } else {
       S.pausedAt = Date.now();
     }
+    if (typeof S.saveTimer === 'function') S.saveTimer();
     ZX.render();
   }
 
@@ -451,8 +452,8 @@ window.ZX = window.ZX || {};
     var t = task(id);
     if (!t || !ZX.ui || t.skipped || t.deferred || t.abandoned || t.substituted) return;
     if (S.running !== id || !S.timerStart) {
-      /* 没有在计时（例如刷新后）→ 退回按预估记录，避免出现 0 分钟 */
-      ZX.assistant.finishTask(id, true);
+      /* 没有在计时（未开始 / 计时丢失且未恢复）→ 转补录：分钟与完成度由用户填，不代记 100% */
+      openBackfill(id);
       return;
     }
 
@@ -699,7 +700,8 @@ window.ZX = window.ZX || {};
   }
 
   /* ---------- 补录 ---------- */
-  function openBackfill() {
+  /* preferId：来源任务（如无计时的「结束」转入），在待办中时预选 */
+  function openBackfill(preferId) {
     var S = ZX.state;
     if (!ZX.ui) return;
     var todo = activeTasks().filter(function (t) { return !t.done; });
@@ -708,14 +710,15 @@ window.ZX = window.ZX || {};
       return;
     }
 
-    var taskId = todo[0].id;
+    var taskId = todo.filter(function (t) { return t.id === preferId; })[0] ? preferId : todo[0].id;
     var date = todayKey();
     var mins = 30;
     var completion = 100;
     var ctl = null;
 
     var options = todo.map(function (t) {
-      return '<option value="' + t.id + '">' + U.esc(t.s) + ' · ' + U.esc(t.title) + '（' + U.hm(t.est) + '）</option>';
+      return '<option value="' + t.id + '"' + (t.id === taskId ? ' selected' : '') + '>' +
+        U.esc(t.s) + ' · ' + U.esc(t.title) + '（' + U.hm(t.est) + '）</option>';
     }).join('');
 
     ctl = ZX.ui.sheet({

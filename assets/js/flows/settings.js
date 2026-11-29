@@ -747,11 +747,12 @@ window.ZX = window.ZX || {};
     }
     writeRaw(FLASH_KEY, '已删除，可在 7 天内恢复');
 
-    /* 先重置内存，再重载到种子状态；重载后由 init() 消费 flash 并提示 */
+    /* 先重置内存，再重载到种子状态；重载后由 init() 消费 flash 并提示。
+       resetTimer 同时清 zx.timer，删除后计时瞬态一并清除 */
     S.tasks = [];
     S.sessions = [];
-    S.running = null;
-    S.timerStart = null;
+    if (typeof S.resetTimer === 'function') S.resetTimer();
+    else { S.running = null; S.timerStart = null; }
     S.avail = zeroGrid();
     ZX.ui.toast('已删除，可在 7 天内恢复', 'warn');
     setTimeout(function () { window.location.reload(); }, 260);

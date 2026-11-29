@@ -732,6 +732,52 @@ window.ZX = window.ZX || {};
     state.timerStart = null;
     state.pausedAt = null;
     state.pausedTotal = 0;
+    state.saveTimer();
+  };
+  /* 计时瞬态持久化（设备级独立键 zx.timer；不属业务主数据，不进 nova-backup）。
+     四元组每次变更即同步写入；启动恢复「回到任务」上下文，跨日或任务退役则丢弃。
+     存储不可用时静默跳过——只影响刷新恢复，不影响本页计时。 */
+  var TIMER_KEY = 'zx.timer';
+  state.saveTimer = function () {
+    try {
+      if (!state.running || !state.timerStart) {
+        window.localStorage.removeItem(TIMER_KEY);
+        return;
+      }
+      window.localStorage.setItem(TIMER_KEY, JSON.stringify({
+        running: state.running,
+        timerStart: state.timerStart,
+        pausedAt: state.pausedAt,
+        pausedTotal: state.pausedTotal,
+        savedAt: Date.now()
+      }));
+    } catch (e) { /* 存储不可用：计时本身不受影响 */ }
+  };
+  /* 启动恢复：返回 null（无记录）| { restored:true, taskId, title, minutes, paused } |
+     { restored:false, discarded:true, reason }。恢复只写内存四元组，不触发 overlay 落盘。 */
+  state.restoreTimer = function () {
+    var raw = null;
+    try { raw = window.localStorage.getItem(TIMER_KEY); } catch (e) { raw = null; }
+    if (!raw) return null;
+    var discard = function (reason) {
+      try { window.localStorage.removeItem(TIMER_KEY); } catch (e) { /* 同上 */ }
+      return { restored: false, discarded: true, reason: reason };
+    };
+    var saved = null;
+    try { saved = JSON.parse(raw); } catch (e) { saved = null; }
+    if (!saved || typeof saved !== 'object' || typeof saved.running !== 'string') return discard('invalid');
+    var t = state.tasks.filter(function (x) { return x.id === saved.running; })[0];
+    if (!t || t.done || t.deferred || t.abandoned || t.substituted) return discard('gone');
+    if (!Number.isFinite(saved.timerStart) || saved.timerStart <= 0) return discard('invalid');
+    if (U.dayKey(saved.timerStart) !== U.todayKey()) return discard('crossday');
+    var now = Date.now();
+    var elapsed = Math.max(0, now - saved.timerStart - U.num(saved.pausedTotal, 0) -
+      (Number.isFinite(saved.pausedAt) && saved.pausedAt > 0 ? Math.max(0, now - saved.pausedAt) : 0));
+    state.running = saved.running;
+    state.timerStart = saved.timerStart;
+    state.pausedAt = Number.isFinite(saved.pausedAt) && saved.pausedAt > 0 ? saved.pausedAt : null;
+    state.pausedTotal = U.num(saved.pausedTotal, 0);
+    return { restored: true, taskId: t.id, title: t.title || t.s || '未命名任务', minutes: Math.floor(elapsed / 60000), paused: !!state.pausedAt };
   };
   /* 新暂缓只对 deferredAt 的本地日期有效；跨日时自动恢复待办。
      缺少 deferredAt 的旧记录保留兼容语义，仍由用户显式恢复。

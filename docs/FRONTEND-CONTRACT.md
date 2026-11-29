@@ -116,6 +116,7 @@
 | `zx.pending_plan` | `api.js` | 旧待复核计划原样保留 | 只提供读取入口；不自动复核、不上送、不影响本机计划；删除本机业务数据时仍保留隔离 |
 | `zx.server_plan_version` | 历史遗留 | 旧服务端计划版本记录 | 当前前端不读取、不写入；不得作为本机计划真值 |
 | `zx.ui_prefs` | `util.js` / `index.html` | util 与首帧脚本均只处理 `{ grid, glow, motion, font }` | 「我的 → 显示与动效」保存这四项；3D 舞台由运行时闸门控制，不读写偏好字段，见 §6。设备级设置：不入 `nova-backup` 业务备份，删除全部数据 / 备份导入 / 恢复均不影响，换设备需重设 |
+| `zx.timer` | `state.js` | 计时瞬态 `{ running, timerStart, pausedAt, pausedTotal, savedAt }`。设备级独立键，不属 overlay 业务主数据、不进 `nova-backup`，备份导入 / 删除全部数据经 `resetTimer()` 一并清除 | 写入：`startTask` / `togglePause` / `resetTimer` 随计时四元组变更同步落盘（存储不可用时静默跳过，只影响刷新恢复）；读取：启动 `restoreTimer()` 恢复「回到任务」上下文，跨日 / 任务退役 / 数据无效时丢弃并清键 |
 | `zx.trash` | `settings.js` | 删除全部数据或备份导入覆盖前的业务快照 `{ at, snapshot }`；snapshot 含 `planVersion` | 覆盖 / 删除前写入；保留 7 天，到期清除；可显式恢复；保存或回读失败时业务字段与计划版本均回滚；不含 token / 旧队列 |
 | `zx.flash` | `settings.js` | 一次性提示文案 | 删除后写入，重载时由 `settings.init()` 消费并 toast |
 
@@ -123,7 +124,7 @@
 
 跨标签页保护：每个页面保存 `lastOverlayRaw` 与已持久化业务快照基线；写前重读 `zx.overlay`，发现业务内容变化、外部删除或非法元数据时拒绝覆盖并置粘滞 `overlayConflict`。`storage` 事件在发现本页有未保存修改时同样锁定冲突；仅元数据变化且业务相同时可接受新 revision。冲突页暂停保存、删除、重排确认和撤销，提示先导出本页备份再刷新；显式重载后按当前存储恢复。导入失败回滚比较当前 raw 与旧值/本次已验证或尝试写入值，另一页的新写入或删除不被旧快照覆盖；意外当前 raw 保留并熔断。支持 Web Locks 时导入/删除/恢复事务以 `nova-local-overlay` 串行化，不支持时使用 fail-closed 顺序检查。不可读 overlay 的强制替换只允许当前 raw 仍等于本次加载的不可读 raw。显式删除先预检并恢复失败时的本次 trash 写入，损坏/未来版本可显式删除；删除已执行但回读异常时保留 trash。trash 清理与恢复成功后只删除本次读到的 raw。未来版本修复保留可读 revision 并递增。该保护不是 localStorage 原子 CAS，不承诺多标签页同时读写的线性一致性，也不替代旧写入者隔离。
 
-刷新后保留：有效 overlay 的全部业务字段与元数据、`zx.install_id`、`zx.folds`、`zx.ui_prefs`、只读旧队列 / 旧待复核计划 / 历史版本键、计算凭证，以及 7 天内的 `zx.trash`。刷新后不保留：计时四元组、`replanRecord`、模块内待确认草案 ID、`goalDraft` / `planDraft`、当前页签；`consecutiveZeroDays` / `interrupted` / `rescueRecord` 纳入 overlay/备份，当日已挽救状态不会被旧 sessions 再次判为中断。
+刷新后保留：有效 overlay 的全部业务字段与元数据、`zx.install_id`、`zx.folds`、`zx.ui_prefs`、只读旧队列 / 旧待复核计划 / 历史版本键、计算凭证、`zx.timer` 计时瞬态（启动恢复，见 §3.2 键表），以及 7 天内的 `zx.trash`。刷新后不保留：`replanRecord`、模块内待确认草案 ID、`goalDraft` / `planDraft`、当前页签；`consecutiveZeroDays` / `interrupted` / `rescueRecord` 纳入 overlay/备份，当日已挽救状态不会被旧 sessions 再次判为中断。
 
 启动只应用本机 overlay；`main.js` 的 `probeBackend()` 仅请求 `/api/health`，`online` 事件同样只探测健康状态，不拉取、接收、重放或提交任何服务端业务状态。
 
@@ -134,7 +135,7 @@
 - v3 重排输入先释放未完成、未跳过、未暂缓、未放弃、未替代且未锁定的 currentSegments，再装载；锁定与非待办占用保留。允许使用弹性容量但记录 `isBuffer` 和实际用量。零基线 `loadDelta=null`，界面显示“增幅不适用”，只由容量守卫决定。
 - 真实改期写入具体日期和完整区块；容量或重叠不足整笔拒绝。完成清空 currentSegments 但保留 originalSegments 与 `completedAt`；跳过释放落点但保留当日 actual，恢复时按原始终段重排，冲突则拒绝。
 - `deferred` 是「今日暂缓」，不是真实改期：按 `deferredAt` 的本地日期失效，跨日自动清除；不改变计划日期，退出今日任务表 / 时间带、计划普通块、中断挽救与重排候选；今日页和计划页均展示独立的「今日暂缓（未改期）」列表，可逐项恢复。旧 `deferredTo` 只作兼容提示。
-- 已跳过任务不通过旧「记录 / 完成」按钮直接改写为完成；`openRecord`、`finishTask` 与 `commitRecord` 均拒绝 `skipped`。「开始」仍是显式恢复入口，清除跳过原因后开始计时，不把其他退役状态一并复活。
+- 已跳过任务不通过旧「记录 / 完成」按钮直接改写为完成；`openRecord`、`finishTask` 与 `commitRecord` 均拒绝 `skipped`。「开始」仍是显式恢复入口，清除跳过原因后开始计时，不把其他退役状态一并复活。「结束」永远进记录弹层：有计时按实测预填；无计时（未开始 / 计时丢失且未恢复）转补录弹层并预选来源任务，分钟与完成度由用户填写，不代记 100%；「按预估记录」按钮才是显式 100% 路径。
 - 重排快照保存确认前后任务、落点、锁和模型。撤销前若当前任务、`dayAssign`、`locks` 或 `placementModel` 已有任何后续独立修改，或旧快照缺少冲突信息，整笔拒绝，不恢复、不标记 `undone`、不发送逆向操作。
 - 「我的」CSV 是计划与记录导出，不等于完整备份。任务行状态覆盖已完成、部分完成、已跳过、今日暂缓、已放弃、已替代、未排入与未开始；任务日期只取合法明确计划日期，无日期或未排入留空，记录行取 `startAt`，目标行取截止日。完整 JSON 为 `format='nova-backup'`、`version=1`，含 `createdAt`、`installId` 与 `snapshot`；snapshot 使用 §3.2 的业务白名单并严格校验 `placementModel`，不含 token、`zx.op_queue` 或旧待复核计划；旧备份缺模型字段时按 legacy 兼容。
 - 导入顺序：解析并校验格式 / 版本 / 时间 / 安装标识 / snapshot 结构 / 安全 ID / 文本长度 / 标签与控制字符 / 凭据队列禁用字段 → 用户确认 → 保存旧 trash 原值并写覆盖前快照 → 写入 overlay 并回读校验 → 失败同时回滚 overlay 与 trash；回滚也失败时明确告警并保留页面。成功导入后真实重载校验并复位计时四元组。备份导入不触发服务端复核或同步。
