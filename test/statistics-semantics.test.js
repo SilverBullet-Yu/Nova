@@ -213,13 +213,15 @@ test('v3 完成项 currentSegments 清空后仍凭 completedAt 进入今日统�
   assert.equal(m.plannedRate, 1, '实际 75 分钟不得把计划完成率推成 125%');
   assert.equal(m.worked, 75);
   assert.equal(m.remain, 0);
-  for (const html of [ZX.views.today(), ZX.views.data(), ZX.homeSummary.render()]) {
+  // 统计口径在今日页与数据页；首页摘要已去重，不再重复同一组数字
+  for (const html of [ZX.views.today(), ZX.views.data()]) {
     assert.match(html, /100%/);
     assert.doesNotMatch(html, /125%|null%|NaN/);
   }
+  assert.doesNotMatch(ZX.homeSummary.render(), /100%|125%|任务完成率/);
 });
 
-test('今日页、数据页和首页摘要消费新字段，未知分母显示未知而非 0%', () => {
+test('今日页、数据页消费新字段，未知分母显示未知而非 0%；首页摘要不重复统计', () => {
   const { ZX, S } = boot();
   setTasks(S, [
     { id: 'done', est: 60, done: true, actual: 20 },
@@ -232,7 +234,7 @@ test('今日页、数据页和首页摘要消费新字段，未知分母显示�
   const today = ZX.views.today();
   const data = ZX.views.data();
   const home = ZX.homeSummary.render();
-  for (const html of [today, data, home]) {
+  for (const html of [today, data]) {
     assert.match(html, /任务完成率/);
     assert.match(html, /计划工时完成率|计划工时完成率 ·/);
     assert.match(html, /未知/);
@@ -240,6 +242,7 @@ test('今日页、数据页和首页摘要消费新字段，未知分母显示�
     assert.match(html, /剩余预估/);
     assert.doesNotMatch(html, /null%|NaN|计划工时完成率<\/span><b[^>]*>0%/);
   }
+  assert.doesNotMatch(home, /任务完成率|计划工时完成率|实际投入|剩余预估/);
   assert.match(today, /任务完成率<\/span><b[^>]*>33%/);
   assert.match(today, /计划工时完成率<\/span><b[^>]*>未知/);
   assert.match(today, /实际投入<\/span><b>40m/);

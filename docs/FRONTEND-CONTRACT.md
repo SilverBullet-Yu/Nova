@@ -47,7 +47,7 @@
 5. 业务基础：`assets/js/mascot-inline.js` → `util.js` → `ui.js` → `api.js` → `engine.js` → `state.js`（后五项同属 `assets/js/`）。
 6. 视图：`assets/js/views/today.js` → `plan.js` → `data.js` → `me.js`（同目录）。
 7. 工作流：`shared/workflow.js` → `assets/js/assistant.js` → `assets/js/flows/replan.js` → `clarify.js` → `goal.js` → `rescue.js` → `exec.js` → `planedit.js` → `settings.js` → `agent-tools.js`（后七项同属 `assets/js/flows/`）。
-8. 首页摘要：`assets/js/home-summary.js`。
+8. 首页摘要：`assets/js/home-summary.js`——启动锚点（正在计时 / 现在时段 / 下一个）与今日任务时间速览；统计数字只在今日页 KPI 与数据页展示，摘要卡不重复 `exec.metrics()` 的同一组数字。
 9. 装配：`assets/js/main.js`；仅当 `data-gl3d="on"` 且 `window.ZX_GL` 存在时调用 GL 初始化。
 
 ### 2.2 流程模块 `assets/js/flows/`
