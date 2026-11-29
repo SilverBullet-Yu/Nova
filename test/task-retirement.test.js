@@ -92,8 +92,8 @@ for (const level of [3, 4]) {
     }
     assert.equal(ZX.exec.metrics().done, 1);
     assert.equal(ZX.exec.metrics().worked, 20);
-    const count = before.filter(t => !t.done && !retiredIds.includes(t.id)).length;
-    assert.ok(ZX.views.me().includes('19:00 · 今日 ' + count + ' 项'));
+    // 通知面板名实修复后不再内嵌待办计数；退役/顺延的计数口径由对话消息断言承担
+    assert.ok(ZX.views.me().includes('打开时检查 · 19:00 后今日无记录则提示'));
     assert.deepEqual(plain(ZX.state.tasks.filter(t => t.done || t.id === 'locked')), before.filter(t => t.done || t.id === 'locked'));
     ZX.assistant.startFlow();
     assert.ok(!retiredIds.includes(ZX.state.running));
@@ -254,7 +254,7 @@ test('顺延任务不再出现在对话今日待办和提醒数量', () => {
   ZX.assistant.todayFlow();
   assert.match(messages.at(-1), /今天还剩 <b>1<\/b> 项/);
   assert.doesNotMatch(messages.at(-1), /已顺延任务/);
-  assert.match(ZX.views.me(), /19:00 · 今日 1 项/);
+  assert.match(ZX.views.me(), /19:00 后今日无记录则提示/);
 });
 
 test('采纳降载后播报的剩余项不包含刚顺延的任务', () => {

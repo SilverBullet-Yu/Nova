@@ -223,6 +223,10 @@ window.ZX = window.ZX || {};
     var S = ZX.state;
     var m = metrics();
 
+    /* 通知策略可关：中断横幅属提醒类（notif.rescue 显式为 false 时隐藏）；
+       对话里的「挽救」入口与恢复反馈横幅不受开关影响 */
+    if (S.interrupted === true && S.notif && S.notif.rescue === false) return '';
+
     if (S.interrupted === true) {
       return '<div class="banner sb-banner">' +
         '<img class="sb-mascot" src="assets/img/mascot-v4-rescue.svg" width="32" height="28" alt="" />' +

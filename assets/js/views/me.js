@@ -99,11 +99,12 @@ window.ZX = window.ZX || {};
 
       '<div class="sec-h"><span class="n">02</span><span class="t">通知策略</span><span class="rule"></span><span class="r">分级可关</span></div>' +
       '<div class="panel"><div class="panel-b">' +
-        swRow('每日提醒', '19:00 · 今日 ' + ZX.flows.exec.activeTasks().filter(function (t) { return !t.done; }).length + ' 项', 'daily') +
-        swRow('周报', '周日 20:00 · 最少打扰', 'weekly') +
-        swRow('进度预警', '必须附带补救方案', 'alert') +
-        swRow('中断挽救', '连续 ' + ZX.flows.rescue.THRESHOLD + ' 天无记录时触发', 'rescue') +
-        '<div class="sw"><div><span class="n">夜间静默</span><small>22:00–08:00 · 不参与本地排程</small></div><span class="spacer"></span><span class="tg on lock" aria-hidden="true"></span></div>' +
+        '<div class="notice" style="margin-bottom:10px">提醒都在打开应用时检查，只在对话页说一次，不后台推送。</div>' +
+        swRow('每日提醒', '打开时检查 · 19:00 后今日无记录则提示', 'daily') +
+        swRow('周报', '周日 20:00 后打开时提示复盘入口', 'weekly') +
+        swRow('时段提醒', '任务时段到点未开始时轻提示', 'alert') +
+        swRow('中断挽救', '连续 ' + ZX.flows.rescue.THRESHOLD + ' 天无记录 · 今日页横幅，可关', 'rescue') +
+        '<div class="sw"><div><span class="n">夜间静默</span><small>22:00–08:00 · 不排程也不提醒</small></div><span class="spacer"></span><span class="tg on lock" aria-hidden="true"></span></div>' +
       '</div></div>' +
 
       ZX.ui.fold('me:data', {

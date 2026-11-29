@@ -20,7 +20,7 @@
 | `assets/js/api.js` | 健康检查、Bearer 凭证与计算接口；旧 op 队列只读隔离，不提供业务状态读写（`ZX.api`） |
 | `assets/js/engine.js` | 计算桥接：可行性 / 排程 / 重排后端优先 → 同一本地产物兜底；确认与撤销只走本机纯函数（`ZX.engine`） |
 | `assets/js/state.js` | 全局状态与派生计算（`ZX.state`）；种子来自 `shared/data/seed.js` |
-| `assets/js/assistant.js` | 对话消息、意图路由与对话内流程（`ZX.assistant`）；计时走秒与超预估信号（超过预估把「已超 N 分」并入计时文本，每次计时只轻提示一次）；重排域路由转发到 `flows/replan.js` |
+| `assets/js/assistant.js` | 对话消息、意图路由与对话内流程（`ZX.assistant`）；计时走秒与超预估信号（超过预估把「已超 N 分」并入计时文本，每次计时只轻提示一次）；通知策略应用内闭环（`startupNotices`：打开应用时快照检查，会话内至多提示一条，时段 > 每日 > 周报，22:00–08:00 静默）与现在时段查询（`currentSlotTask`）；重排域路由转发到 `flows/replan.js` |
 | `assets/js/main.js` | 引导、事件委托、页签切换、启动序列（`ZX.render` / `ZX.setTab` / `ZX.renderRail`） |
 | `assets/css/app.css` | 唯一样式来源；顶部 `:root` 块为视觉配置区 |
 | `assets/js/rhythm.build.js` | 生成产物（`scripts/build-engine.js` → `shared/engine/*.js`），禁止手改 |
@@ -57,7 +57,7 @@
 | `replan.js` | `ZX.flows.replan` | 重排域：四级重排预览（后端优先 → 本地引擎）、本机草案生命周期（`shared/workflow.js`）、本机确认、快照撤销；留痕 `zx.replanTrace`；服务端 `draftId` 不参与业务确认；`replanFlow` / `confirmReplan` / `undoReplan` 由意图路由与 `data-act` 委托消费 | `REPLAN_RULES_VERSION` `nova-replan-p0-1`；24h 重跑去重窗口 |
 | `clarify.js` | `ZX.flows.clarify` | LLM 多轮需求澄清与拆解建议；失败时降级到目标表单，排程仍由共享引擎完成；排程失败保留建议并提供 revision/planVersion 绑定重试 | 配置与边界见 `HANDOFF.md` |
 | `goal.js` | `ZX.flows.goal` | 新建目标：设定 → 可行性 →（R<0.70 校准）→ 拆解草案 → 确认生效；生效后走 `ZX.engine.schedule` 排程 | `BASE_HOURS` 考研 913 / 考公 660 / 项目导学 520；`BASE_COEF` 零基础 1.30 / 一轮 1.00 / 二轮 0.75 / 多战 0.60；`DISCOUNT` 0.85；`GATE` 0.70；`TARGET_R` 0.90；`MIN_EST` 15；`MAX_EST` 240；`STEP` 15；`OVER_RATIO` 1.15；`AMP_LIMIT` 0.30 |
-| `rescue.js` | `ZX.flows.rescue` | 真实连续无记录天数识别、中断横幅、三步挽救（压缩 / 顺延 / 降级）与独立只读演示预览 | `THRESHOLD` 3 天；`DEMO_ZERO_DAYS` 4；`COMPRESS_RATE` 0.40；`MIN_EST` 15；`DEFER_DAYS` 7；`DOWN_POINTS` 30 |
+| `rescue.js` | `ZX.flows.rescue` | 真实连续无记录天数识别、中断横幅（`notif.rescue` 显式为 false 时隐藏横幅；挽救入口与恢复反馈不受开关影响）、三步挽救（压缩 / 顺延 / 降级）与独立只读演示预览 | `THRESHOLD` 3 天；`DEMO_ZERO_DAYS` 4；`COMPRESS_RATE` 0.40；`MIN_EST` 15；`DEFER_DAYS` 7；`DOWN_POINTS` 30 |
 | `exec.js` | `ZX.flows.exec` | 执行记录：暂停 / 继续、部分完成、跳过与恢复、补录；`metrics()` 是全站 KPI 唯一口径 | `PCTS` 25 / 50 / 75 / 100；`FEELS` 顺利 / 吃力 / 分心 / 疲惫；`REASONS` 临时有事 / 状态不好 / 任务过难 / 其他；`MIN_EST` 15 |
 | `planedit.js` | `ZX.flows.planedit` | 计划页日程块：v3 按具体日期/分段拖拽、普通/弹性容量校验、锁定与逐条否决；legacy 保留 `dayAssign` 星期模式 | v3 使用 `placementModel.days`；legacy 使用 `DAYS`/`ORIGIN` 与 `dailyCapMin` |
 | `settings.js` | `ZX.flows.settings` | 可用时段 7×4 网格、批量操作、CSV 导出、`nova-backup` v1 完整 JSON 导出 / 校验导入、覆盖前 7 天 trash、删除全部数据（7 天可恢复）、字号 | `SLOTS` 08–12 / 12–18 / 18–22 / 22–24；`SLOT_H` 4 / 6 / 4 / 0；`TTL` 7 天；备份不含 token / 旧队列 |
@@ -72,7 +72,7 @@
 | `today.js` | `ZX.views.today` | 今日页：KPI、07:00–23:00 时间带（「现在」指针随当前时间每分钟重定位，跨入 / 跨出时间带自动补插或移除，不触发渲染与落盘）、任务表、弹性位、已记录 / 已跳过折叠区；「今日暂缓（未改期）」独立展示并可恢复 |
 | `plan.js` | `ZX.views.plan` | 计划页：可行性 R 与刻度、学期节律带、未来 7 天负载周图、本周日程块；暂缓项独立展示并可恢复，不占普通日程块 |
 | `data.js` | `ZX.views.data` | 数据页：本周概览、三段式周报（结论 / 依据 / 已执行）、趋势、科目结构与偏差归因 |
-| `me.js` | `ZX.views.me` | 我的页：画像与来源治理区（阶段目标 / 每周可用时段 / 时区，逐项来源可见，只含用户明确提供或确认的内容，不展示推断）、可用时段、通知策略、数据与隐私（导出 / 删除）、显示与动效；删除阶段目标入口覆盖 `user` / `clarify` 来源与旧数据（`removed` 不再提供） |
+| `me.js` | `ZX.views.me` | 我的页：画像与来源治理区（阶段目标 / 每周可用时段 / 时区，逐项来源可见，只含用户明确提供或确认的内容，不展示推断）、可用时段、通知策略（文案名实一致：打开应用时快照式检查，不后台推送）、数据与隐私（导出 / 删除）、显示与动效；删除阶段目标入口覆盖 `user` / `clarify` 来源与旧数据（`removed` 不再提供） |
 
 ### 2.4 前端调用面（`assets/js/api.js`）
 

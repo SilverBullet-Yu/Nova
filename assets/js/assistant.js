@@ -432,6 +432,68 @@ window.ZX = window.ZX || {};
     ZX.setTab('today');
   }
 
+  /* ---------- 通知策略：应用内最小闭环（打开应用时快照检查） ----------
+     会话内至多提示一条，优先级 时段 > 每日 > 周报；22:00–08:00 夜间静默。
+     rescue 开关由今日页挽救横幅消费（flows/rescue.js banner），不在此处理。 */
+  function inSlotNow(t) {
+    var S = ZX.state;
+    var now = new Date();
+    var nowMin = now.getHours() * 60 + now.getMinutes();
+    var segs = S.taskSegments ? S.taskSegments(t.id, U.todayKey()) : [];
+    for (var i = 0; i < segs.length; i++) {
+      var sg = segs[i];
+      if (sg.startMin <= nowMin && nowMin < sg.startMin + sg.durMin) return true;
+    }
+    var m = /^(\d{1,2}):(\d{2})[–-](\d{1,2}):(\d{2})$/.exec(String(t.time || '').trim());
+    if (m) {
+      var a = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+      var b = parseInt(m[3], 10) * 60 + parseInt(m[4], 10);
+      return b > a && a <= nowMin && nowMin < b;
+    }
+    return false;
+  }
+
+  /* 「现在时段」任务：时段带覆盖当前时刻、未计时未完成的今日待办 */
+  function currentSlotTask() {
+    var S = ZX.state;
+    var list = ZX.flows.exec.activeTasks().filter(function (t) {
+      return !t.done && S.running !== t.id;
+    });
+    for (var i = 0; i < list.length; i++) {
+      if (inSlotNow(list[i])) return list[i];
+    }
+    return null;
+  }
+
+  function startupNotices() {
+    var S = ZX.state;
+    var n = S.notif || {};
+    var now = new Date();
+    var min = now.getHours() * 60 + now.getMinutes();
+    if (min < 8 * 60 || min >= 22 * 60) return; /* 夜间静默：不排程也不提醒 */
+
+    if (n.alert) {
+      var t = currentSlotTask();
+      if (t) {
+        say('<p>「<b>' + U.esc(t.title || t.s) + '</b>」的时段现在开始。需要时可以开始计时，也可以先做别的。</p>', '提醒 · 时段');
+        return;
+      }
+    }
+    if (n.daily && min >= 19 * 60 && !S.running) {
+      var today = U.todayKey();
+      var recorded = (S.sessions || []).some(function (s) {
+        return s && U.dayKey(s.startAt || s.endAt) === today;
+      });
+      if (!recorded) {
+        say('<p>今天还没有执行记录。可以从一件小事开始，或到今日页补录一段。</p>', '提醒 · 每日');
+        return;
+      }
+    }
+    if (n.weekly && now.getDay() === 0 && min >= 20 * 60) {
+      say('<p>今天周日。可以到「数据」页看本周复盘，十分钟就够。</p>', '提醒 · 周报');
+    }
+  }
+
   /* ---------- flow：兜底 ---------- */
   function fallback() {
     say('<img class="msg-state state-unknown" src="assets/img/mascot-v4-unknown.svg" width="32" height="28" alt="" />' +
@@ -489,6 +551,7 @@ window.ZX = window.ZX || {};
   ZX.assistant = {
     pushMsg: pushMsg, say: say, me: me, typing: typing,
     startTask: startTask, tickTimer: tickTimer, elapsedMs: elapsedMs, finishTask: finishTask, toggleBuffer: toggleBuffer,
+    currentSlotTask: currentSlotTask, startupNotices: startupNotices,
     route: route,
     goalFlow: goalFlow,
     rescueFlow: rescueFlow,

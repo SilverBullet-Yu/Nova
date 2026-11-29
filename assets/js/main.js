@@ -28,7 +28,7 @@ window.ZX = window.ZX || {};
   /* GL 页签数据源：3D 页签卡（gl/nav.js）复用同一份 TABS（图标 path / 文字） */
   ZX.glTabs = TABS;
 
-  var CHIPS = ['今天怎么安排', '这周太乱，帮我重排', '我断了四天', '我的计划可行吗', '生成周报', '今天有点累'];
+  var CHIPS = ['今天怎么安排', '开始下一个', '这周太乱，帮我重排', '我断了四天', '我的计划可行吗', '生成周报', '今天有点累'];
 
   function tabLabel(id) {
     for (var i = 0; i < TABS.length; i++) if (TABS[i].id === id) return TABS[i].label;
@@ -373,6 +373,12 @@ window.ZX = window.ZX || {};
     setTimeout(function () {
       ZX.assistant.say('<p style="color:var(--txt3);font-size:11px">提示：说一句话，诺瓦会驱动顶栏的「今日 / 计划 / 数据」工作台。点下方快捷语句，或直接输入「重排」「周报」「撤销」「数学多给两小时」。</p>', '');
     }, 520);
+
+    /* 通知策略的应用内闭环（批次 3）：打开应用时快照检查，至多提示一条；
+       rescue 开关由今日页挽救横幅消费，不在此处理 */
+    setTimeout(function () {
+      if (ZX.assistant.startupNotices) ZX.assistant.startupNotices();
+    }, 900);
 
     /* 秒级循环：计时走秒 + 今日页「现在」指针每分钟重定位（updateNow 内部按分钟去抖） */
     setInterval(function () {
