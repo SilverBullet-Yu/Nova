@@ -1,9 +1,11 @@
 # 诺瓦 Nova · 前后端协作契约（HANDOFF）
 
 > `server/`（后端）与 `assets/`（前端）之间的接口依据。**浏览器本地 overlay 是唯一业务主数据；服务端仅保留健康、鉴权与计算能力，旧业务接口与数据仅服务端保留，前端不使用。** 字段名、错误码、限额、默认值一律以源码为准；契约变更顺序：先改本文件，再改代码，最后改测试。
+>
+> 对应实现：`nova@1.1.0` · 最近核对：2026-11-30
 
 - 服务端运行时：Node.js 22+，零第三方运行时依赖，只用 Node 内置能力；实际版本以 `node --version` 为准。前端使用本地 vendored Three.js r152（包版本 `0.152.2`）与 CSS3DRenderer，不依赖 CDN，不属于全栈零第三方。
-- 参考文档：`docs/ARCHITECTURE.md`、`docs/FRONTEND-CONTRACT.md`、`docs/IP-DESIGN.md`
+- 参考文档：`docs/ARCHITECTURE.md`、`docs/FRONTEND-CONTRACT.md`、`docs/DESIGN.md`、`docs/IP-DESIGN.md`
 
 ## 1. 文档定位与硬边界
 
@@ -127,9 +129,11 @@
 | POST | `/api/replan/undo` | **仅服务端保留，前端不使用** | 需 | `snapshot` 必填对象 | `{ tasks, week }` | E4010, E1001 |
 | POST | `/api/attribute` | **仅服务端保留，前端不使用** | 需 | 请求体不得为空；6 个数值字段均可选 | `attribute()` 返回 | E4010, E1001, E4290 |
 | POST | `/api/sync/ops` | **仅服务端保留，前端不使用** | 需 | `ops` 必填数组；每条须有非空字符串 `opId`、`entity`、`field`，`entityId` 为字符串或安全整数（允许空串，落在 `''` 合并桶）；`clientTs` 可选有限数值 | `{ accepted: [opId], serverSeq }` | E4010, E1001, E4002, E4030, E4290 |
-| POST | `/api/llm/clarify` | 使用（理解） | 需 | `messages` 必填数组（≤40 条，每条 `role` 为 `user`/`assistant`，`content` 非空字符串）；`profile` 可选对象 | `{ reply, profile, done, missing }`；`profile` 为服务端归一后的白名单画像；`done=true` 时槽位必齐 | E4010, E1001, E5010, E5011, E5012, E4290 |
-| POST | `/api/llm/analyze` | 使用（分析建议） | 需 | `profile` 必填对象（goalName/deadline/weeklyH/goalType 齐备）；`history` 可选对象（前端发送聚合近况快照，口径见 §6 澄清条目） | `{ summary, demandH, weeklyH, tasks[{s,title,est,weight}], risks[], advice }`；不含排程块；`est` 15–240、`weight` 0–1、条目 ≤8 | E4010, E1001, E5010, E5011, E5012, E4290 |
-| POST | `/api/llm/route` | 使用（语义路由） | 需 | `text` 必填非空字符串（≤500 字）；`catalog` 必填数组（1–24 条，每条 `name` 非空唯一 ≤40 字、`desc` ≤120 字、`examples` ≤4 项各 ≤40 字；目录由前端 `flows/agent-tools.js` 白名单生成）；`context` 可选，为最近 ≤6 轮 `{role:'user'|'assistant',content}`，每条内容 1–500 字，只传当前文本之前的上下文 | `{ intent, reply, catalogSize }`；`intent` 只能是目录内名称，目录外 / 缺失一律归一 `unknown` 且 `reply` 为空串；命中结果仅指回既有 flow（全部带确认/撤销），不新增写路径 | E4010, E1001, E5010, E5011, E5012, E4290 |
+| POST | `/api/llm/clarify` | 使用（理解） | 需 | `messages` 必填数组（≤40 条，每条 `role` 为 `user`/`assistant`，`content` 非空字符串）；`profile` 可选对象 | `{ reply, profile, done, missing }`；`profile` 为服务端归一后的白名单画像；`done=true` 时槽位必齐 | E4010, E1001, E4002, E5010, E5011, E5012, E4290 |
+| POST | `/api/llm/analyze` | 使用（分析建议） | 需 | `profile` 必填对象（goalName/deadline/weeklyH/goalType 齐备）；`history` 可选对象（前端发送聚合近况快照，口径见 §6 澄清条目） | `{ summary, demandH, weeklyH, tasks[{s,title,est,weight}], risks[], advice }`；不含排程块；`est` 15–240、`weight` 0–1、条目 ≤8 | E4010, E1001, E4002, E5010, E5011, E5012, E4290 |
+| POST | `/api/llm/route` | 使用（语义路由） | 需 | `text` 必填非空字符串（≤500 字）；`catalog` 必填数组（1–24 条，每条 `name` 非空唯一 ≤40 字、`desc` ≤120 字、`examples` ≤4 项各 ≤40 字；目录由前端 `flows/agent-tools.js` 白名单生成）；`context` 可选，为最近 ≤6 轮 `{role:'user'|'assistant',content}`，每条内容 1–500 字，只传当前文本之前的上下文 | `{ intent, reply, catalogSize }`；`intent` 只能是目录内名称，目录外 / 缺失一律归一 `unknown` 且 `reply` 为空串；命中结果仅指回既有 flow（全部带确认/撤销），不新增写路径 | E4010, E1001, E4002, E5010, E5011, E5012, E4290 |
+
+LLM 出站请求统一使用服务端 `AbortController`，超时覆盖响应头与完整响应体读取；禁止自动重定向，成功响应上限 1 MiB，超限或非法 JSON 映射 `E5012`。请求上下文上限由 `NOVA_LLM_MAX_REQUEST_BYTES` 控制，超限在联网前返回 `E4002`。
 
 路径不存在返回 `E2001`；路径存在但方法不符返回 `E1001`。
 
@@ -142,7 +146,7 @@
 | E3001 | 409 | 状态冲突 | 是（重排草案版本过期 / 计划复核请求 ID 冲突） |
 | E3002 | 409 | 资源已存在 | 否，仅保留定义 |
 | E4001 | 200 | 幂等键重复，已返回首次结果 | 否，幂等命中直接返回 200 |
-| E4002 | 400 | 请求体过大或单批超过上限 200 | 是 |
+| E4002 | 400 | 请求体过大、单批超过上限 200，或 LLM 请求上下文超过字节预算 | 是 |
 | E4010 | 401 | 未提供有效凭证 | 是 |
 | E4030 | 403 | 无权访问该用户数据 | 是 |
 | E4290 | 429 | 请求过于频繁 | 是 |
@@ -156,8 +160,8 @@
 
 ## 6. 本地主数据与前端通信约定
 
-- **唯一业务主数据**：`localStorage['zx.overlay']`，`format='nova-overlay'`、`version=3`、`syncMode='local-only'`，并带 `installId`、`revision`、`updatedAt`。业务快照包含 `planVersion`、`tasks`、`sessions`、`goal`、`feas`、`week`、`weekShift`、`placementModel`、`dayAssign`、`locks`、`avail`、`availSource`、`notif`、`attrCounts`、`replanHistory`、`replanSnapshot`、`memory`（旧 v3 可缺省，空记忆不写入）。v3 `placementModel` 保存具体日期、IANA 时区、稳定任务/区块 ID、原始/当前落点、普通容量、弹性容量及由区块推导的实际用量；`week` 只是投影。旧 v1/v2 无模型证据时保持 legacy，不从 `total-buf` 或当前日期反推。服务端状态不得覆盖、合并或回放它。
-- **加载熔断**：损坏 JSON、无效格式 / 版本、v3 元数据、落点模型或业务结构损坏、未来 `version>3`，均保留原键并暂停 overlay 覆盖；v3 必须含 `planVersion` 与 `SNAPSHOT_FIELDS` 全部字段（允许字段值为 `null` 的仍按各字段契约校验），缺字段不以种子补齐。旧 v1/v2 仍可读并在下一次成功保存时升级 v3。只有显式导入通过校验的备份或确认删除全部数据才解除。保存失败单独提示，不伪称已持久化。
+- **唯一业务主数据**：`localStorage['zx.overlay']`，`format='nova-overlay'`、`version=3`、`syncMode='local-only'`，并带 `installId`、`revision`、`updatedAt`。业务快照包含 `planVersion`、`tasks`、`sessions`、`goal`、`feas`、`week`、`weekShift`、`placementModel`、`dayAssign`、`locks`、`avail`、`availSource`、`notif`、`attrCounts`、`consecutiveZeroDays`、`interrupted`、`rescueRecord`、`replanHistory`、`replanSnapshot`、`memory`（旧 v3 可缺省 `memory`，空记忆不写入）。v3 `placementModel` 保存具体日期、IANA 时区、稳定任务/区块 ID、原始/当前落点、普通容量、弹性容量及由区块推导的实际用量；`week` 只是投影。旧 v1/v2 无模型证据时保持 legacy，不从 `total-buf` 或当前日期反推。服务端状态不得覆盖、合并或回放它。
+- **加载熔断**：损坏 JSON、无效格式 / 版本、v3 元数据、落点模型或业务结构损坏、未来 `version>3`，均保留原键并暂停 overlay 覆盖；v3 必须含 `planVersion` 与 `SNAPSHOT_FIELDS` 中除 `memory` 外的全部字段（允许字段值为 `null` 的仍按各字段契约校验），缺字段不以种子补齐；旧 v3 可缺省 `memory`，按空列表兼容。旧 v1/v2 仍可读并在下一次成功保存时升级 v3。只有显式导入通过校验的备份或确认删除全部数据才解除。保存失败单独提示，不伪称已持久化。
 - **跨标签页冲突**：保存前重读存储并与本页最后持久化的业务快照比较；外部业务变更、删除或非法元数据会拒绝写入并置粘滞 `overlayConflict`。`storage` 事件同步检测本页未保存修改；仅元数据变化且业务相同时接受新 revision。冲突页暂停保存、删除、重排确认/撤销，提示先导出本页备份再刷新；刷新后按当前存储恢复。导入失败回滚先重读当前值，只在仍等于旧值或本次已验证/尝试写入值时恢复；另一页的新写入/删除优先保留，意外当前 raw 不覆盖并进入加载熔断。支持 Web Locks 的浏览器以 `nova-local-overlay` 串行化导入、删除与恢复事务；不支持时使用 fail-closed 顺序检查。不可读 overlay 的强制替换只允许当前 raw 仍等于本次加载的不可读 raw，另一页已修复为有效 overlay 时拒绝覆盖。显式删除先预检，失败时恢复本次回收站写入；损坏/未来版本可显式删除。删除已执行但回读异常时保留 trash 并提示刷新核查。trash 清理与恢复成功后只删除本次读到的 raw；恢复同时还原 `consecutiveZeroDays`、`interrupted`、`rescueRecord`，快照统一布尔化。修复可读的未来版本时保留原 revision 并递增，非法 JSON 无法取得 revision。支持 IndexedDB 时，`saveOverlay()` / `dropOverlay()` 先对 `nova-local-overlay/overlay/current` 做原子 CAS，再镜像 `localStorage`；竞争失败页恢复赢家 raw 并进入粘滞冲突。无 IndexedDB 时保留同步 `localStorage` 顺序保护，不承诺多页同时读写的线性一致性。
 - **关键状态事务**：`ZX.state.transact()` 先克隆业务与计时相关状态，执行变更并检查 `saveOverlay()`；失败时恢复内存，且仅当当前存储仍是旧值或本次尝试/验证值时才回滚 raw，外部写入优先保留。浏览器支持 IndexedDB 时返回 `Promise<boolean>`，调用方须等待成功后结案；无 IndexedDB 的 Node/测试环境保持同步布尔返回。目标生效、重排确认、执行记录/跳过/恢复/补录、计划改期/锁定/逐条否决均走该原语。CAS 失败时本页变更回滚，赢家数据不被旧快照覆盖。
 - **重排否决与澄清重试**：确认后的压缩/顺延 diff 渲染 `data-veto` 按钮，绑定当前 `draftId` 与 `planVersion`；旧卡或快照不足时整笔拒绝。`goal.apply()` 返回 `Promise<boolean>`，澄清仅在排程提交成功后结束会话；失败保留建议与 draft，并渲染绑定 revision/planVersion 的重试卡，计划变化后旧卡失效。澄清的拆解建议请求附 `history` 聚合快照（`clarify.js` 的 `historySnapshot()`）：近 7 天有效/补录投入分钟、有记录天数、记录条数，重排采纳/总数，连续断更天数与归因计数；**仅聚合数值、产品固定枚举键与用户已采纳记忆，不含任务标题、执行正文或科目名**，供 LLM 调整节奏与风险，不影响排程计算；未采纳候选不进入该快照。
@@ -195,7 +199,7 @@
 - `/api/sync/ops` 的 `opId` 是分区内幂等键；`serverSeq` 对应被接受操作，不是单调游标。历史字段合并由 `server/store/memory.js` 的 `policyOf` 实现：墓碑优先，计数求和，`actual` / `durationMin` / `minutes` / `duration` 取最大值，其余最后写入优先；执行记录按 session ID 去重，`plan/dayAssign/moved` 按 taskId 合并。当前前端不生成 op、不上行、不消费 `accepted`。
 - 服务端 JSON 持久化先写同目录临时文件，使用可写描述符执行 `fsync` 后再原子改名；Windows 上不能用只读描述符执行 `fsync`，POSIX 另同步目录项。所有写者共用 `STORE_FILE.lock`，锁含 owner token，仅持有者释放；不自动删除无法确认归属的锁，等待超时由 `NOVA_STORE_LOCK_TIMEOUT_MS`（默认 5000ms）控制并提示人工核实。业务写入与 CLI 都在锁内重读最新存储后再修改，避免旧快照复活已删除分区。计划复核/重排确认提交时在锁内核对 expectedRevision，冲突返回 E3001。`applyOps`、`recordReplan`、`recordSchedule`、`reset` 与删除在失败时回滚内存，失败 opId 不占用幂等索引。启动时拒绝 JSON 语法及根、分区、身份、非安全整数序号、状态、实体嵌套、索引、改期桶或重排记录结构损坏，不自动清空或覆盖；恢复失败保留上一份有效内存缓存，不凭空创建 seed。rename 已提交后的目录项同步失败会记录 `getPersistenceWarning()` 并输出警告，不误报事务回滚。默认旧布局仍每次序列化全部分区；`NOVA_STORE_PARTITIONED=1` 可启用内容寻址分区，只写变化分区并以 `<STORE_FILE>.manifest.json` 原子提交，旧版本与孤儿文件保留。首次分区提交前原子写入 `<STORE_FILE>.partitioned.json` 模式标记；检测到标记或 manifest 后关闭该选项会拒绝启动，标记存在但 manifest 缺失、或两者均缺失却存在非空 parts 时也拒绝回退旧 JSON。历史 manifest 仍可读取并在下次写入补标记。全库备份 envelope 与分区 canonical schema 严格校验，legacy 读取继续兼容。分区旧版本可通过 `node scripts/server-data-admin.js compact --store <path>` 只读盘点；`compact --purge --confirm purge --out <audit.json>` 才会先写独占审计再回收未引用 parts/.tmp，当前引用分区绝不删除。全库备份使用 `node scripts/server-data-admin.js backup-all --out <bundle.json>`；`verify-backup --file <bundle.json>` 只读校验；`restore-all --file <bundle.json> --store <new-store.json> --confirm restore-all --out <audit.json>` 只恢复到不存在的新路径，拒绝覆盖现有存储。
 - 测试存储隔离使用单例显式接口 `setStoreFile(file, partitioned)` + `reload()`：前者切换路径、布局并刷新预算，后者清空内存后从磁盘恢复；持锁期间两者均拒绝执行。测试不得通过删除 `require.cache` 制造多个存储实例，避免各实例的路径与锁状态互相不可见。
-- 资源预算：`NOVA_STORE_MAX_BYTES` 默认 16 MiB（partitioned 含模式标记、manifest 与全部 parts），`NOVA_STORE_MAX_PARTITIONS` 默认 1024；草案/收据分别受 `NOVA_DRAFT_BUDGET_BYTES` 8 MiB 与 `NOVA_RECEIPT_BUDGET_BYTES` 4 MiB 总字节限制并按 FIFO 淘汰；LLM 上下文受 `NOVA_LLM_MAX_REQUEST_BYTES` 256 KiB 限制。重排基准运行 `npm run bench:replan`，覆盖 500 任务，异常或超时非零退出。
+- 资源预算：`NOVA_STORE_MAX_BYTES` 默认 16 MiB（partitioned 含模式标记、manifest 与全部 parts），`NOVA_STORE_MAX_PARTITIONS` 默认 1024；草案/收据分别受 `NOVA_DRAFT_BUDGET_BYTES` 8 MiB 与 `NOVA_RECEIPT_BUDGET_BYTES` 4 MiB 总字节限制并按 FIFO 淘汰；LLM 上下文受 `NOVA_LLM_MAX_REQUEST_BYTES` 256 KiB 限制。重排基准运行 `npm run bench:replan`，覆盖 500 任务，异常或超时非零退出；落点查询基准运行 `npm run bench:placement`，覆盖 100/500 任务。
 - 幂等索引仅支持显式管理：`node scripts/server-data-admin.js prune-op-index --user <id> --keep-recent <N> --confirm prune-op-index --out <backup.json>` 先在同一锁内写完整备份与 prepared/confirmed 审计，再按 serverSeq 保留最新 N 条；旧 opId 回收后重试可能重复应用，保留期限必须由管理员裁定，系统不自动调用。
 - 服务端 JSON 文件、进程内草案 / 票据 / 收据和凭证身份继续保留，但不构成本机主数据、云端备份或跨设备同步。重启后文件基线可回填，草案 / 票据 / 收据清空；未固定签名密钥时旧凭证失效，凭证到期后也无账户机制恢复原身份。
 - S7/R10 受控 CLI：`node scripts/server-data-admin.js inventory [--store <store.json>] [--include-ids]` 默认只读输出分区计数及 userId/entity/entityId/字段名的 SHA-256 与字节数，不输出字段值或原始键名；`--include-ids` 才显式输出原始标识。敏感输出必须位于 `NOVA_ADMIN_BACKUP_DIR` 内，未设置时默认 `<store 目录>/nova-admin-output`。`node scripts/server-data-admin.js export --user <id> --out <backup.json> [--store <store.json>]`；删除必须额外提供 `--confirm <id>`，先写独占备份、prepared 审计与 confirmed 意图，再按 SHA-256 分区指纹删除并写 deleted 审计。路径已存在、确认不符或指纹变化均拒绝；审计失败时退出码 3 并明确报告“已删除、审计失败”，confirmed 意图仍保留。不开放 HTTP 删除入口。删除同时写入 `<STORE_FILE>.revoked.json` 持久化撤销清单，旧 token 立即返回 `E4030` 且不会静默重建空分区；旋转 `NOVA_AUTH_SECRET` 可撤销全部身份。`0600` 在 POSIX 受限，Windows 目录 ACL 仍需运维保障；真实存储操作须单独授权。
@@ -242,9 +246,10 @@ Browser Connector 不允许助手直接读取 Storage 或 CDP DOMStorage。已�
 | 引擎产物重建校验 | `npm run build:engine` 后重算 `assets/js/rhythm.build.js` 的 SHA256 | 在源文件未变时，重建前后哈希一致（构建不写时间戳）；源文件有改动则以重新生成的产物为准，再构建应幂等，不钉死历史哈希 |
 | 资源引用全量扫描 | 使用 `FRONTEND-CONTRACT.md` §9 扫描命令提取 `index.html` 的本地 `src`/`href` 并检查存在 | 缺失数为 0；引用清单与数量取本次扫描结果（包含 GL 与 vendor），不钉死引用总数 |
 | 服务冒烟 | `node server/main.js` 后请求 `GET /api/health` | HTTP 200 且 `ok` 为 `true` |
-| 隔离真实浏览器验收 | `python .tools/browser-acceptance.py`；随机端口、合成存储、无持久化 Chromium，HTTP 与 `file://` | M1/M2/M3/M4/S1/S2/S5/S6/S8/PC-VISUAL 与当前 `OPTIONAL` 清单全部 pass；不访问真实存储或既有 8787 服务 |
+| 隔离真实浏览器验收 | `PYTHONIOENCODING=utf-8 python .tools/browser-acceptance.py`；随机端口、合成存储、无持久化 Chromium，HTTP 与 `file://` | M1/M2/M3/M4/S1/S2/S5/S6/S8/PC-VISUAL 与当前 `OPTIONAL` 清单（含 `optional-memory`）全部 pass；不访问真实存储或既有 8787 服务 |
 | 真实浏览器 GL 验收 | 按 `FRONTEND-CONTRACT.md` §9 在 HTTP 与 `file://` 下检查 GL 开启 / 关闭 / 不可用场景 | 首帧、WebGL / CSS3D 渲染与层级、导航 / 输入 / 滚动 / 弹层、动效闸门与 DOM 回退均实测；记录浏览器与结果 |
 | 本地主数据 / 旧接口隔离 | 按 `FRONTEND-CONTRACT.md` §9 检查启动、`online`、计算、重排、备份导入的 Network 与存储 | overlay v3 元数据与落点模型完整；启动和 `online` 只探测 health；无 state / sync / review / 服务端 confirm / undo 请求；服务端 `draftId` 不参与本机确认 |
+| 多标签页同时写 | `optional-a8` 同基线并发保存；另测导入、删除与恢复的外部写入保护 | IndexedDB 可用时一胜一负、无后写覆盖，输家进入粘滞冲突；不可用时只验证顺序保护，不宣称原子性 |
 | 加载熔断 / 旧数据隔离 | 预置损坏、无效 v3、`version>3`、损坏落点模型及旧队列 / 待复核计划 | 原 overlay 字节保留并暂停覆盖；旧队列 / pending plan 原字节不变；`pendingCount=0`，旧 pending 显示「N 项已隔离」 |
 | M3 / 备份恢复 | 按 `FRONTEND-CONTRACT.md` §9 执行暂缓恢复与 CSV / JSON 往返、非法导入 | 暂缓两页可见可恢复且计划日期不变；`nova-backup` v1 不含 token / 旧队列；覆盖前 7 天 trash，校验失败不覆盖，写入失败尝试回滚并告警 |
 

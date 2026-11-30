@@ -11,7 +11,7 @@
 
 | 层 | 位置 | 提供什么 | 备注 |
 |---|---|---|---|
-| `:root`（app.css 顶部单块） | 2–130 行 | 结构 token：`--sp-*` 间距、字体族、`--fs-body`、动效、闸门、马卡龙板、语义色 | **中段残留旧「Summer Checkin」暗色值**（`--dur/.16s`、`--warn/--bad/--ok`、旧阴影等）——不要引用块内注释当规范，以第 2 层与本文「已知生效值」为准 |
+| `:root`（app.css 顶部单块） | 2–129 行 | 结构 token：`--sp-*` 间距、字体族、`--fs-body`、动效、闸门、马卡龙板、语义色 | **中段残留旧「Summer Checkin」暗色值**（`--dur/.16s`、`--warn/--bad/--ok`、旧阴影等）——不要引用块内注释当规范，以第 2 层与本文「已知生效值」为准 |
 | `html[data-tab="…"]` 重声明 | 尾部两段（chat / 非 chat） | **权威颜色面**：`--bg/--panel/--panel2/--txt/--txt2/--txt3/--ac/--ac-ink/--ac-deep/--line/--line2` → 全部映射到 `--home-color-*` 浅色板（青瓷绿白系）；两段均重声明 `--r:18px;--r-lg:26px` | body 层级组件（弹层等）同样吃到此层 |
 | 组件规则 | 全文 | 表面用字面量或 token | 硬编码色只允许在 `:root` 内（CSS 审计强制） |
 
@@ -85,7 +85,7 @@ chat 与非 chat 页的 `--shadow-card` 已统一为浅色软黏土影；移动�
 - 表面：`--bg/--panel/--panel2`；线：`--line/--line2` 只承担功能性分隔，**不做结构框**。
 - 墨色：`--txt/--txt2/--txt3`（三档层级）。
 - 行动色：`--ac/--ac-deep/--ac-ink` + alpha 衍生 `--ac-a08/a12/a26/a35/a45`。
-- 交互态三档紫洗：`--wash-row`（行 hover 4.5%）/ `--wash-hover`（控件 hover 6%）/ 按下 10%——全站中性态共用；薄荷系活性预示（`.sa-mini/.sd-cell`）与顶栏网点是白名单例外。
+- 交互态三档中性浅染：`--wash-row` / `--wash-hover` / 按下态——全站中性态共用，具体色值与透明度以当前 CSS 为准；薄荷系活性预示（`.sa-mini/.sd-cell`）与顶栏网点是白名单例外。
 - 语义：`--warn/--bad/--ok` + alpha 衍生 + tint 文字档；蜜桃 `--cinnabar/--peach` **只用于「正在进行」与「顺延代价」**，不参与装饰；`--hlbg` 荧光笔只做静态底色，**不再当 hover 用**。
 - 科目色：`--m-math/--m-en/--m-408/--m-pol`。
 - 禁止：`:root` 外出现硬编码色（`npm run audit` 强制）；禁止复活 `--pink`/樱花粉作装饰。
@@ -93,7 +93,7 @@ chat 与非 chat 页的 `--shadow-card` 已统一为浅色软黏土影；移动�
 ## 8. 圆角与阴影
 
 - 圆角：`--r 18px`（控件/中卡）、`--r-lg 26px`（气泡/主卡）、面板字面 22px、弹层字面 28px、胶囊 999px。新组件按此对号入座，不发明新圆角。
-- 阴影配方（黏土三层 = 外彩投影 + 内暗 + 内亮）：`--shadow-card`（页内面板）、`--shadow-pop`（浮出物：弹层/toast，无 inset）。≤860 时 `--shadow-card` 收敛外投影（贴边屏防「缺影」）。
+- 阴影配方（黏土三层 = 外彩投影 + 内暗 + 内亮）：`--shadow-card`（页内面板）、`--shadow-pop`（浮出物：弹层/toast，可含内高光，以当前 CSS 为准）。≤860 时 `--shadow-card` 收敛外投影（贴边屏防「缺影」）。
 - 2026-11-30 已统一 chat 与非 chat 页按钮：默认 / primary / danger 使用 999px 黏土胶囊与三层阴影，ghost 保留透明扁平胶囊；后续新增变体须沿用同一状态矩阵，不得再以裸选择器覆盖圆角或阴影。
 
 ## 9. 动效（锁定）
@@ -134,7 +134,7 @@ chat 与非 chat 页的 `--shadow-card` 已统一为浅色软黏土影；移动�
 2. **字体**：新字体文件/@font-face/CDN 字体、图标字体库、改字体族栈。
 3. **字号字重**：阶梯外新字号、新组件用 700/800、删 PC 门禁锚点（15.5px/600、≥24px、章节 ≥24px）。
 4. **覆盖层纪律**：不得在旧「Summer Checkin」层**新增/恢复裸选择器**（弹层族/ctx/kbd/brand 深皮已清零——f26871b/66153ca/2321e43）；GL 复活须为表面**另建 `html.gl-on` 作用域皮肤**。
-5. **依赖**：零第三方运行时依赖不变；不得引入框架/构建步骤/ESM；不得改用 CDN（GL vendor 本地生成，禁手改）。
+5. **依赖**：服务端零第三方运行时依赖不变；前端 Three.js / CSS3DRenderer 使用仓内 vendor。不得引入框架/构建步骤/ESM；不得改用 CDN（GL vendor 本地生成，禁手改）。
 6. **引擎**：不得手改 `assets/js/rhythm.build.js`、不得内嵌第二引擎实现、不得在组件层复制 T/D/R 公式。
 7. **IP**：诺瓦立绘/sprite/favicon 资产不得重绘或改字（IP 变更走 IP-DESIGN.md 裁决）。
 8. **偏好**：不得新增视觉偏好开关（gl3d 已裁决撤下）；动效闸门语义不得改。
@@ -146,6 +146,6 @@ chat 与非 chat 页的 `--shadow-card` 已统一为浅色软黏土影；移动�
 
 1. 改 token/组件 → `npm run audit`（色/括号/死类门禁）必须绿。
 2. 同步 [design-gallery.html](design-gallery.html) 对应区块（组件库即文档，不许漂移）。
-3. 跑 `npm test` + `python .tools/browser-acceptance.py`（含 PC-VISUAL 四宽度门禁）。
+3. 跑 `npm test` + `PYTHONIOENCODING=utf-8 python .tools/browser-acceptance.py`（含 PC-VISUAL 四宽度门禁）。
 4. 动了契约面 → 先改 `FRONTEND-CONTRACT.md`/`HANDOFF.md` 再改代码（既有顺序不变）。
 5. 本文档与实现冲突：以源码实测为准回报裁决，不得私自改写。

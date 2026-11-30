@@ -1,6 +1,8 @@
 # 诺瓦 Nova 技术架构
 
-> 本档描述仓库当前实现。事实来源：`../package.json`、`../server/`、`../shared/`、`../assets/`、`../scripts/`、`../test/`。
+> 本档描述仓库当前实现。事实来源：`../package.json`、`../server/`、`../shared/`、`../assets/`、`../scripts/`、`../test/`、`../.env.example` 与 `../deploy/`。
+>
+> 对应实现：`nova@1.1.0` · 最近核对：2026-11-30
 
 ## 1. 范围与约束
 
@@ -17,7 +19,7 @@
 
 ## 2. 运行形态与分层
 
-两条路径共用同一套前端资产与同一份本机 overlay。其一是 **file:// 双击**：`../index.html` 以经典 `<script>`（非 ESM）加载 `../shared/data/seed.js` 与 `../assets/js/rhythm.build.js`，脚本和本地素材使用相对路径，CSS 使用本地渐变背景，历史 Wikimedia 素材仅保留来源注释，不加载远程图片；`../assets/js/api.js` 在 `file://` 下把计算 API 基址定为 `http://127.0.0.1:8787`。其二是 **Node 服务端托管**：`../server/main.js` 对 `GET /` 返回 `index.html`，`/assets/*` 与 `/shared/*` 直出，前后端同源，`../assets/js/api.js` 取 `location.origin`。两种入口启动及 `online` 事件都只探测 `/api/health`；业务读写、重排确认与撤销始终在本机完成。
+两条路径共用同一套前端资产与同一份本机 overlay。其一是 **file:// 双击**：`../index.html` 以经典 `<script>`（非 ESM）加载 `../shared/data/seed.js`、落点 / 本地存储 / 记忆模型与 `../assets/js/rhythm.build.js`，脚本和本地素材使用相对路径，CSS 使用本地渐变背景，历史 Wikimedia 素材仅保留来源注释，不加载远程图片；`../assets/js/api.js` 在 `file://` 下把计算 API 基址定为 `http://127.0.0.1:8787`。其二是 **Node 服务端托管**：`../server/main.js` 对 `GET /` 返回 `index.html`，`/assets/*` 与 `/shared/*` 直出，前后端同源，`../assets/js/api.js` 取 `location.origin`。两种入口启动及 `online` 事件都只探测 `/api/health`；业务读写、重排确认与撤销始终在本机完成。
 
 引擎只有一份实现：`../shared/engine/` 下四个 UMD 双模文件（`module.exports` 或挂 `window.Rhythm.<name>`）。`../scripts/build-engine.js` 把它们拼接为浏览器产物 `../assets/js/rhythm.build.js`；源文件若缺 `root.Rhythm` 挂载则构建失败。该产物禁止手改，`npm start`（`prestart`）与 `npm test`（`pretest`）都会先重建。
 
@@ -56,7 +58,7 @@
 | 拆解建议 | `analyzeProfile(profile, history)` → `{ summary, demandH, weeklyH, tasks[], risks[], advice }` | 只产出「学什么 / 各科多少时间 / 风险」；`est` 夹紧 15–240、`weight` 夹紧 0–1、条目上限 8；**不含排程块**，排程仍由 `schedule()` 纯函数执行 |
 | 语义路由 | `routeIntent(text, catalog, context?)` → `{ intent, reply, catalogSize }` | 目录由前端 `flows/agent-tools.js` 从既有意图生成并剥离执行体；可选上下文仅含最近 ≤6 轮、每条 ≤500 字，用于理解省略指代，不持久化；只允许目录内名称，目录外 / 缺失一律归一 `unknown` 且 `reply` 为空串；命中仅指回既有 flow，不新增确认、撤销、演示或任意工具写路径 |
 
-接入与安全：OpenAI 兼容 `POST {LLM_BASE_URL}/chat/completions`，`LLM_API_KEY` 只在服务端进程内，不进仓库不下发前端；未配置抛 `E5010`（503）、调用失败/超时 `E5011`（502）、输出不可解析 `E5012`（502）；LLM 输出先 `parseJsonContent`（容忍围栏与噪声）再经白名单归一（`normalizeProfile` / `normalizeSuggestion` / `normalizeCatalog`，路由结果再按目录白名单归一），未知字段不透传、长度截断。前端 `flows/clarify.js` 按错误码降级到现有关键词 + 四步表单流程；`flows/agent-tools.js` 在未配置、失败或 `unknown` 时回落关键词兜底。
+接入与安全：OpenAI 兼容 `POST {LLM_BASE_URL}/chat/completions`，`LLM_API_KEY` 只在服务端进程内，不进仓库不下发前端；未配置抛 `E5010`（503）、调用失败/超时 `E5011`（502）、输出不可解析或超过 1 MiB 响应上限抛 `E5012`（502）；出站请求禁自动重定向，`AbortController` 覆盖响应头与完整响应体读取，请求上下文超过 `NOVA_LLM_MAX_REQUEST_BYTES` 时在联网前返回 `E4002`。LLM 输出先 `parseJsonContent`（容忍围栏与噪声）再经白名单归一（`normalizeProfile` / `normalizeSuggestion` / `normalizeCatalog`，路由结果再按目录白名单归一），未知字段不透传、长度截断。前端 `flows/clarify.js` 按错误码降级到现有关键词 + 四步表单流程；`flows/agent-tools.js` 在未配置、失败或 `unknown` 时回落关键词兜底。
 
 静态托管白名单仅 `/`、`/index.html`、`/assets/*`、`/shared/*`，并做目录穿越防护；其余路径返回 404 / `E2001`。
 
@@ -78,7 +80,7 @@
 
 ### 4.2 前端运行时字段
 
-`../assets/js/state.js` 在种子之上补充：`sessions[]`（执行记录）、`attrCounts`（归因计数）、`replanHistory[]`（重排历史）、`replanRecord`、`lastFeas`、`snapshot`、`interrupted`、`consecutiveZeroDays` 与 `memory[]`（记忆候选 / 已采纳记忆）。任务归一同时保留契约名 `subject` 与视图名 `s`。`serverSeq` 仍保留初值 88123 以兼容旧代码，但当前前端不消费服务端序号；本机计划版本由 `currentPlanVersion()` 生成并写入 overlay / 完整备份。
+`../assets/js/state.js` 在种子之上补充：`sessions[]`（执行记录）、`attrCounts`（归因计数）、`replanHistory[]`（重排历史）、`replanRecord`、`lastFeas`、`snapshot`、`interrupted`、`consecutiveZeroDays`、`rescueRecord` 与 `memory[]`（记忆候选 / 已采纳记忆）。任务归一同时保留契约名 `subject` 与视图名 `s`。`serverSeq` 仍保留初值 88123 以兼容旧代码，但当前前端不消费服务端序号；本机计划版本由 `currentPlanVersion()` 生成并写入 overlay / 完整备份。
 
 ### 4.3 服务端历史分区结构（仅服务端保留，前端不使用）
 
@@ -107,7 +109,7 @@
 输入 `{ tasks[], week[], params, history, locks, allowBuffer?, timestamp? }`；输出 `{ strategies[], diff[], loadDelta, growthApplicable, accepted, needsConfirmation, verdict, snapshot, guards, nextTasks, nextPlacements, nextWeek }`。周元素为 `{ date, minutes, buffer, capacity?, bufferUsed?, releasedMinutes?, releasedBufferMinutes? }`，普通容量 `capacity` 缺省取 `dailyCapMin`，弹性容量 `buffer` 缺省为 0；日期唯一且最多 7 天。任务工时读非负整数 `est`。`params` 默认 `loadGrowthCap 0.20`、`compressFloor 0.60`、`compressedShareCap 0.30`、`consecutiveNoImproveCap 3`、`dailyCapMin 300`、`maxTasks 500`、`maxOperations 50000`；`bufferRatio` 当前仅为兼容字段。
 
 - 四级顺序执行，首个通过校验即停：L1 顺延（按权重降序填入未来 7 天普通容量；`allowBuffer=true` 时才使用独立弹性容量）、L2 压缩（仅当待排分钟超出剩余容量 `overflow > 0` 时触发，按权重升序压缩，下限 `floor(est × compressFloor)`）、L3 替代（同 `domain` 内 `freq` 与 `weight` 双高者替换低者，原任务标 `substituted` 退出待办）、L4 放弃（只给建议，`accepted=false` 且 `needsConfirmation=true`）。
-- L3 按域预索引候选，已在 pending 的候选产生同一待排集合，首次放置失败后不再重复计算；L4 只排序一次并逐项移除。结果合并使用 ID 索引。`npm run bench:replan` 覆盖 8–500 任务，子进程 1500ms 硬超时、单次 250ms 软预算，异常或超预算均非零退出；当前 500 任务合成基准约 82ms。暂不引入 Worker，保留同步纯函数契约与操作上限，后续若预算扩大再评估可终止线程池。
+- L3 按域预索引候选，已在 pending 的候选产生同一待排集合，首次放置失败后不再重复计算；L4 只排序一次并逐项移除。结果合并使用 ID 索引。`npm run bench:replan` 覆盖 8–500 任务，子进程 1500ms 硬超时、单次 250ms 软预算，异常或超预算均非零退出；2026-11-30 本机 500 任务合成基准为 95.1ms。暂不引入 Worker，保留同步纯函数契约与操作上限，后续若预算扩大再评估可终止线程池。
 - `placementModel.taskSegmentsMap()` 一次归一化并返回按 taskId 索引的独立分段集合；`state.taskSegmentsMap()` 以模型引用为键缓存，今日、计划、日期查询和投影复用，单任务查询仍返回克隆，避免调用方修改缓存。
 - `nextWeek` 按日期携带本轮已装入待办的 `releasedMinutes` / `releasedBufferMinutes`，同一结果回灌为 week 输入时先释放再装载，不重复放大基线。v3 挽救把 `unplanned` backlog 纳入缺口与压缩预估；未排入任务只更新剩余工时，不伪造落点。可用时段变化通过 `placementModel.matchesSlots` 检测并提示当前窗口仍保留旧时段；2026-11-30 用户裁决保持该行为，不自动重建，也不在普通重排中静默改期。
 - 三条防雪崩断言：① 未来 7 天负载增幅不超过 `loadGrowthCap`（零基线下 `loadDelta=null`、`growthApplicable=false`）；② 普通负载不得超过 `capacity`、弹性负载不得超过 `buffer`，两类容量独立检查；③ 连续 `consecutiveNoImproveCap` 次未改善即在入口短路，`verdict = 'blocked'` 并转目标校准（`consecutiveOk`）。L2 另有事后守卫 `compressedShareOk`（压缩占比不超过 30%）。
@@ -128,7 +130,7 @@
 
 | 存储键 | 内容与边界 |
 | --- | --- |
-| `zx.overlay` | 唯一业务主数据。固定 `format='nova-overlay'`、`version=3`、`syncMode='local-only'`、`installId`、`revision`、`updatedAt`；业务白名单为 `planVersion`、`tasks`、`sessions`、`goal`、`feas`、`week`、`weekShift`、`placementModel`、`dayAssign`、`locks`、`avail`、`availSource`、`notif`、`attrCounts`、`replanHistory`、`replanSnapshot`、`memory`（旧 v3 可缺省，空记忆不写入）。渲染路径统一落盘 |
+| `zx.overlay` | 唯一业务主数据。固定 `format='nova-overlay'`、`version=3`、`syncMode='local-only'`、`installId`、`revision`、`updatedAt`；业务白名单为 `planVersion`、`tasks`、`sessions`、`goal`、`feas`、`week`、`weekShift`、`placementModel`、`dayAssign`、`locks`、`avail`、`availSource`、`notif`、`attrCounts`、`consecutiveZeroDays`、`interrupted`、`rescueRecord`、`replanHistory`、`replanSnapshot`、`memory`（旧 v3 可缺省 `memory`，空记忆不写入）。渲染路径统一落盘 |
 | `zx.install_id` | 本机安装标识；写 overlay 时带入，不是云端账户 |
 | `zx.op_queue` | 旧 op 原字节只读隔离；`queueOp` 不写，`pendingCount=0`，`legacyPendingCount` 统计旧 pending 并显示「N 项已隔离」；无上行或补传；删除本机业务数据时仍保留 |
 | `zx.auth_token` | `{ token, userId, expiresAt }`，仅用于计算鉴权；不进入完整备份 |
@@ -138,7 +140,7 @@
 | `zx.timer` | 计时瞬态（`running` / `timerStart` / `pausedAt` / `pausedTotal` / `savedAt`），设备级独立键；启动 `restoreTimer()` 恢复，跨日 / 任务退役 / 数据无效时丢弃并清键；不属业务主数据，不进完整备份 |
 | `zx.trash` / `zx.flash` | 删除全部数据或备份导入覆盖前的 7 天恢复快照，以及删除后的一次性提示 |
 
-overlay 损坏、格式 / 版本无效、v3 元数据、v3 必填业务快照缺字段、落点模型或业务结构不符、未来 `version>3` 会保留原键并暂停覆盖；旧 v1/v2 无模型证据时保持 legacy，不反推日期或从 `total-buf` 猜容量。显式导入有效备份或确认删除才解除熔断。保存失败会单独告警。启动只恢复本机 overlay；启动与 `online` 只探测 health，不拉取或接收服务端状态。
+overlay 损坏、格式 / 版本无效、v3 元数据、v3 必填业务快照缺字段（`memory` 除外）、落点模型或业务结构不符、未来 `version>3` 会保留原键并暂停覆盖；旧 v1/v2 无模型证据时保持 legacy，不反推日期或从 `total-buf` 猜容量。显式导入有效备份或确认删除才解除熔断。保存失败会单独告警。启动只恢复本机 overlay；启动与 `online` 只探测 health，不拉取或接收服务端状态。
 
 跨标签页采用业务快照基线检查：写前重读 `zx.overlay`，外部业务变更/删除/非法元数据即拒绝覆盖并置粘滞冲突；`storage` 事件检测本页未保存修改。支持 IndexedDB 时，`shared/local-overlay-store.js` 以 revision/updatedAt 对 overlay 镜像执行原子 CAS，成功后才写 `localStorage`；竞争失败页恢复赢家 raw 并暂停本页写入。无 IndexedDB 时保留同步顺序旧版本保护，不承诺多页同时写线性一致。冲突时暂停保存、删除、重排确认和撤销，用户先导出本页备份再刷新。仅元数据变化且业务相同可接受新 revision。导入回滚保留另一页的新写入/删除；支持 Web Locks 时导入/删除/恢复事务串行化。不可读 overlay 只能替换本次加载的同一 raw。显式删除先预检并恢复本次 trash 写入，损坏/未来版本仍可显式删除；删除回读异常保留 trash；trash 清理/恢复只删本次 raw；未来版本修复保留可读 revision；CAS 失败时本页变更回滚，赢家数据不被旧快照覆盖。
 
@@ -146,15 +148,15 @@ overlay 损坏、格式 / 版本无效、v3 元数据、v3 必填业务快照缺
 
 所有目标、任务、执行记录、改期、锁定、通知、可用时段、挽救、重排确认 / 撤销和数据恢复均只写本机。旧代码中的 `queueOp()` 调用保留为兼容空操作，不产生 op；`flushQueue()` 不发请求。`zx.pending_plan` 与 `zx.server_plan_version` 不参与本机业务判定。
 
-关键提交由 `ZX.state.transact()` 包装：先克隆状态，执行 model/projection/task/session 变更并检查保存结果，失败恢复内存；仅当存储仍是旧值或本次写入值时才恢复旧 raw，外部写入优先保留。该原语已接入目标、重排、执行和计划编辑，但它仍是 localStorage 补偿回滚，不等于 A1 的 IndexedDB 原子 CAS。确认后的压缩/顺延卡提供绑定 draft/planVersion 的逐条否决；澄清排程失败保留建议并显示绑定 revision/planVersion 的重试卡，成功后才结束会话。
+关键提交由 `ZX.state.transact()` 包装：先克隆状态，执行 model/projection/task/session 变更并检查保存结果，失败恢复内存；仅当存储仍是旧值或本次写入值时才恢复旧 raw，外部写入优先保留。该原语负责内存与存储补偿回滚；持久化提交由 `saveOverlay()` 在支持 IndexedDB 时先做原子 CAS、再镜像 `localStorage`，两层职责不混同。确认后的压缩/顺延卡提供绑定 draft/planVersion 的逐条否决；澄清排程失败保留建议并显示绑定 revision/planVersion 的重试卡，成功后才结束会话。
 
-「我的」CSV 导出计划与记录；完整 JSON 备份为 `format='nova-backup'`、`version=1`，含 `createdAt`、`installId` 和 overlay 业务白名单快照，不含 token、旧队列或旧待复核计划。导入先校验格式 / 版本 / 时间 / 安装标识 / snapshot 结构 / 安全 ID / 文本长度 / 标签与控制字符 / 禁用字段，用户确认后保存旧 trash 原值并写覆盖前快照，再写 overlay 并回读校验；失败同时回滚 overlay 与 trash，回滚也失败时明确告警并保留页面。删除全部数据会先保存 7 天 trash，再移除 overlay，避免重载复活；旧队列与旧待复核计划仍原样隔离，不随本机业务删除清除。
+「我的」CSV 导出计划与记录；完整 JSON 备份为 `format='nova-backup'`、`version=1`，含 `createdAt`、`installId` 和 overlay 业务白名单快照（含非空 `memory` 与中断恢复状态），不含 token、旧队列、旧待复核计划、视觉偏好或计时瞬态。导入先校验格式 / 版本 / 时间 / 安装标识 / snapshot 结构 / 安全 ID / 文本长度 / 标签与控制字符 / 禁用字段，用户确认后保存旧 trash 原值并写覆盖前快照，再写 overlay 并回读校验；失败同时回滚 overlay 与 trash，回滚也失败时明确告警并保留页面。删除全部数据会先保存 7 天 trash，再移除 overlay，避免重载复活；旧队列与旧待复核计划仍原样隔离，不随本机业务删除清除。
 
 M3 的 `deferred` 仅表示今日暂缓，不是真实改期：任务退出今日待办 / 时间带、计划普通块、挽救与重排候选，在今日和计划页独立展示并可恢复，计划日期不变；旧 `deferredTo` 只作兼容提示。v3 真实改期已接入具体日期与完整区块；legacy 未自动迁移。
 
 ### 6.4 本地记忆候选
 
-`shared/memory-model.js` 是纯函数领域模型，`flows/memory.js` 负责本机事务与界面。分析只读取近 30 天非补录执行记录，生成时段偏好、估时偏差与感受模式候选；每条候选包含稳定 ID、类别、内容、来源、证据会话 ID / 样本数 / 时间窗 / 指标、创建 / 更新 / 过期时间与指纹。候选默认 `candidate`，用户确认后才变为 `accepted`；相反估时证据进入 `conflict`，可拒绝、删除或显式替换旧记忆。新记忆按 `goalType` 关联，`global` 记忆跨目标可用；旧的无类型记忆必须重新确认范围。采纳和纠正都重置 90 天 TTL，拒绝、删除或过期后不进入建议上下文。建议上下文只取当前目标或全局记忆，最多 3 条，不改变确定性引擎硬约束。`memory` 非空时写入 overlay 与完整备份，旧 v3 / 备份缺字段按空列表兼容；账号、跨设备同步与服务端历史副本均不在本期范围。
+`shared/memory-model.js` 是纯函数领域模型，`flows/memory.js` 负责本机事务与界面。分析只读取近 30 天非补录执行记录，生成时段偏好、估时偏差与感受模式候选；当前门槛为时段偏好至少 3 条且占比 ≥60%、估时偏差至少 3 条且平均比值 ≥1.2 或 ≤0.8、感受模式至少 3 条且占比 ≥50%。每条候选包含稳定 ID、类别、内容、来源、证据会话 ID / 样本数 / 时间窗 / 指标、创建 / 更新 / 过期时间与指纹。候选默认 `candidate`，用户确认后才变为 `accepted`；相反估时证据进入 `conflict`，可拒绝、删除或显式替换旧记忆。新记忆按 `goalType` 关联，`global` 记忆跨目标可用；旧的无类型记忆必须重新确认范围。采纳和纠正都重置 90 天 TTL，拒绝、删除或过期后不进入建议上下文。建议上下文只取当前目标或全局记忆，最多 3 条，不改变确定性引擎硬约束。`memory` 非空时写入 overlay 与完整备份，旧 v3 / 备份缺字段按空列表兼容；账号、跨设备同步与服务端历史副本均不在本期范围。
 
 ## 7. 关键业务流
 
@@ -215,7 +217,7 @@ M3 的 `deferred` 仅表示今日暂缓，不是真实改期：任务退出今�
 | `E3001` | 409 | 状态冲突 |
 | `E3002` | 409 | 资源已存在 |
 | `E4001` | 200 | 幂等键重复，返回首次结果 |
-| `E4002` | 400 | 请求体过大或单批超过 200 条 |
+| `E4002` | 400 | 请求体过大、单批超过 200 条，或 LLM 请求上下文超过字节预算 |
 | `E4010` | 401 | 未提供或凭证无效 |
 | `E4030` | 403 | 越权访问 |
 | `E4290` | 429 | 请求过于频繁 |
@@ -226,6 +228,8 @@ M3 的 `deferred` 仅表示今日暂缓，不是真实改期：任务退出今�
 | `E9001` | 500 | 未分类异常 |
 
 ### 9.3 配置项（环境变量，样例见 `../.env.example`）
+
+项目不自动读取 `.env`；模板需由 shell 或系统环境变量显式注入。`PORT=8080` 是模板示例，不是程序缺省值。
 
 | 变量 | 作用 |
 | --- | --- |
@@ -247,8 +251,9 @@ M3 的 `deferred` 仅表示今日暂缓，不是真实改期：任务退出今�
 | `NOVA_HTTP_KEEP_ALIVE_TIMEOUT_MS` | keep-alive 超时，默认 `5000`ms，范围 1000–60000 |
 | `NOVA_HTTP_MAX_CONNECTIONS` | 最大连接数，默认 `128`，范围 1–10000 |
 | `NOVA_LLM_MAX_REQUEST_BYTES` | LLM 上下文请求字节上限，默认 256 KiB，联网前校验 |
+| `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | OpenAI 兼容服务三要素，默认空；须齐备才启用服务端 LLM，前端还须主动开启云模型处理 |
 | `LLM_TIMEOUT_MS` | 服务端 LLM 调用超时，默认 30000 ms，允许范围 3000–120000 ms；前端 LLM 请求仍使用固定 30000 ms 预算 |
 
 ### 9.4 命令
 
-`npm start` 构建引擎产物后启动服务（缺省 `http://127.0.0.1:8787`）；`npm run dev` 执行 `node --watch server/main.js`；`npm test` 构建产物后跑 `node --test "test/*.test.js"`；`npm run check:engine` 只读校验产物与源码同步；`npm run build:engine` 单独生成 `assets/js/rhythm.build.js`；`npm run bench:replan` 运行 8–500 任务有界基准；`npm run audit` 执行 `scripts/css-audit.mjs`，做 CSS 括号平衡、token 引用完整性、硬编码色值与死类审计。
+`npm start` 构建引擎产物后启动服务（缺省 `http://127.0.0.1:8787`）；`npm run dev` 执行 `node --watch server/main.js`，不预构建引擎；`npm test` 构建产物后跑 `node --test "test/*.test.js"`；`npm run check:engine` 只读校验产物与源码同步；`npm run build:engine` 单独生成 `assets/js/rhythm.build.js`；`npm run bench:replan` 运行 8–500 任务有界基准；`npm run bench:placement` 运行 100/500 任务落点查询基准；`npm run audit` 执行 `scripts/css-audit.mjs`，做 CSS 括号平衡、token 引用完整性、硬编码色值与死类审计。形象与 vendor 不在 npm scripts 中，分别使用 `node scripts/build-mascot-v4.js` 与 `node scripts/build-vendor-three.mjs <three@0.152.2 解包目录>`；迁移和服务端历史数据 CLI 见 `HANDOFF.md` §6。

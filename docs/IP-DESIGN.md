@@ -17,8 +17,8 @@
 | 性格 | 在产品里的落点 | 证据 |
 |---|---|---|
 | 确定性 | 同一输入必得同一输出，排程可复现 | `README.md`、`shared/engine/` |
-| 给理由 | 排程与重排决策都带一句 `reason` | `shared/engine/replan.js`、`shared/engine/feasibility.js` |
-| 兜底诚实 | 关键词未命中就直说没接住，不臆造结果 | `assets/js/assistant.js` 的 `fallback()`（对应状态 ⑨） |
+| 给理由 | 排程与重排决策都带一句 `reason` | `shared/engine/schedule.js`、`shared/engine/replan.js` |
+| 兜底诚实 | 关键词与可选语义路由均未命中就直说没接住，不臆造结果 | `assets/js/assistant.js` 的 `fallback()`（对应状态 ⑨） |
 | 不催促 | 只陈述事实与选项；九种表情的情绪上限是「平静—关切—欣喜」 | 状态系统（§4） |
 
 ### 1.3 说话风格约定
@@ -133,7 +133,7 @@
 | ⑥ | 挽救 rescue | 闭眼下弯 + 机身 −7° + 递出纸条 | `mascot-v4-rescue.svg` | 今日页顶部的中断横幅 | `assets/js/flows/rescue.js`（32×28） |
 | ⑦ | 提醒 warn | 紧张眼「><」+ 耳变深墨蓝 + 耳尖闪线 | `mascot-v4-warn.svg` | 数据页「偏差归因」面板；重排后未来 7 天负载增幅 ≥ 20% 的预警旗标 | `assets/js/views/data.js`、`assets/js/views/plan.js`（22×19） |
 | ⑧ | 离线 offline | 横条眼 + 整体褪色 | `mascot-v4-offline.svg`、`avatar-v4-offline.svg` | 后端不可达（网络失败或超时）时的顶栏同步位 | `assets/js/main.js` `updateSync()`（24×24 头像，褪色涂装） |
-| ⑨ | 兜底 unknown | 单眼 + 「?」 + o 嘴 | `mascot-v4-unknown.svg` | 关键词未命中的兜底回复 | `assets/js/assistant.js` `fallback()`（32×28） |
+| ⑨ | 兜底 unknown | 单眼 + 「?」 + o 嘴 | `mascot-v4-unknown.svg` | 关键词与可选语义路由均未命中的兜底回复 | `assets/js/assistant.js` `fallback()`（32×28） |
 
 九态素材**全部已接入产品**：② 聆听 与 ⑧ 离线 以头像形态接入（24×24），其余七态为立绘；②⑧ 的全身立绘（`mascot-v4-listen.svg`、`mascot-v4-offline.svg`）未接入。`mascot-v4-classic.svg` 为原味涂装，按 §3.3 不进产品 UI。
 

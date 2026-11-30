@@ -1,6 +1,8 @@
 # 诺瓦 Nova · 前端协作契约（FRONTEND CONTRACT）
 
 > 本文件约束 `index.html` 与 `assets/**` 的前端实现约定，全部结论以仓库当前代码为准。
+>
+> 对应实现：`nova@1.1.0` · 最近核对：2026-11-30
 
 ## 1. 文档定位与适用范围
 
@@ -46,7 +48,7 @@
 4. GL 模块：`assets/js/gl/engine.js` → `background.js` → `nav.js` → `mascot3d.js` → `stage.js`（后四项同属 `assets/js/gl/`）。此时注册模块，实际初始化在 `main.js` 完成 DOM 启动之后。
 5. 业务基础：`assets/js/mascot-inline.js` → `util.js` → `ui.js` → `api.js` → `engine.js` → `state.js`（后五项同属 `assets/js/`）。
 6. 视图：`assets/js/views/today.js` → `plan.js` → `data.js` → `me.js`（同目录）。
-7. 工作流：`shared/workflow.js` → `assets/js/assistant.js` → `assets/js/flows/replan.js` → `clarify.js` → `goal.js` → `rescue.js` → `exec.js` → `planedit.js` → `settings.js` → `agent-tools.js` → `memory.js`（后八项同属 `assets/js/flows/`）。
+7. 工作流：`shared/workflow.js` → `assets/js/assistant.js` → `assets/js/flows/replan.js` → `clarify.js` → `goal.js` → `rescue.js` → `exec.js` → `planedit.js` → `settings.js` → `agent-tools.js` → `memory.js`（后九项同属 `assets/js/flows/`）。
 8. 首页摘要：`assets/js/home-summary.js`——启动锚点（正在计时 / 现在时段 / 下一个）与今日任务时间速览；统计数字只在今日页 KPI 与数据页展示，摘要卡不重复 `exec.metrics()` 的同一组数字。
 9. 装配：`assets/js/main.js`；仅当 `data-gl3d="on"` 且 `window.ZX_GL` 存在时调用 GL 初始化。
 
@@ -61,7 +63,7 @@
 | `exec.js` | `ZX.flows.exec` | 执行记录：暂停 / 继续、部分完成、跳过与恢复、补录；`metrics()` 是全站 KPI 唯一口径；`streakDays()` 连续有记录天数（正向锚点：今天没记录不打断、从昨天起算，无记录返回 0） | `PCTS` 25 / 50 / 75 / 100；`FEELS` 顺利 / 吃力 / 分心 / 疲惫；`REASONS` 临时有事 / 状态不好 / 任务过难 / 其他；`MIN_EST` 15 |
 | `planedit.js` | `ZX.flows.planedit` | 计划页日程块：v3 按具体日期/分段拖拽、普通/弹性容量校验、锁定与逐条否决；legacy 保留 `dayAssign` 星期模式 | v3 使用 `placementModel.days`；legacy 使用 `DAYS`/`ORIGIN` 与 `dailyCapMin` |
 | `settings.js` | `ZX.flows.settings` | 可用时段 7×4 网格、批量操作、CSV 导出、`nova-backup` v1 完整 JSON 导出 / 校验导入、覆盖前 7 天 trash、删除全部数据（7 天可恢复）、字号 | `SLOTS` 08–12 / 12–18 / 18–22 / 22–24；`SLOT_H` 4 / 6 / 4 / 0；`TTL` 7 天；备份不含 token / 旧队列 |
-| `agent-tools.js` | `ZX.flows.agentTools` | 受限工具目录、语义路由与窄接口工具：关键词未命中时经 `/api/llm/route` 映射白名单意图，并发送最近 ≤6 轮内存上下文；目录由 `assistant.js` INTENTS 生成并剥执行体；确认/撤销/演示不在语义目录内。`call(name,args)` 只开放 plan.read / feasibility.evaluate / replan.preview / schedule.preview / execution.prepare / execution.commit；执行写入必须草案显式确认且计划版本未变，未知工具一律拒绝 | `SEMANTIC_NAMES`：rescue_request / goal_new / adjust_time / replan_request / weekly_report / mood_support / feasibility_check / start_timer / today_plan |
+| `agent-tools.js` | `ZX.flows.agentTools` | 受限工具目录、语义路由与窄接口工具：关键词未命中时经 `/api/llm/route` 映射白名单意图，并发送最近 ≤6 轮内存上下文；目录由 `assistant.js` INTENTS 生成并剥执行体；确认/撤销/演示不在语义目录内。`call(name,args)` 只开放 plan.read / feasibility.evaluate / replan.preview / schedule.preview / execution.prepare / execution.commit；执行草案必须显式声明 `isBackfill`，未来时间直接拒绝；执行写入必须草案显式确认且计划版本未变，未知工具一律拒绝 | `SEMANTIC_NAMES`：rescue_request / goal_new / adjust_time / replan_request / weekly_report / mood_support / feasibility_check / start_timer / today_plan |
 | `memory.js` | `ZX.flows.memory` | 本地记忆候选管理：主动分析近 30 天非补录执行记录，展示证据，支持采纳/拒绝/纠正/删除/冲突替换；`forPrompt(target)` 只返回当前 goalType 或 global 的已采纳未过期记忆，最多 3 条 | 候选类别：preferred-slot / estimate-bias / interruption-pattern；状态含 conflict；采纳/纠正重置 90 天 TTL；证据含 sessionIds/count/windowDays/metric |
 
 ### 2.3 视图模块 `assets/js/views/`
@@ -73,7 +75,7 @@
 | `today.js` | `ZX.views.today` | 今日页：KPI、07:00–23:00 时间带（「现在」指针随当前时间每分钟重定位，跨入 / 跨出时间带自动补插或移除，不触发渲染与落盘）、任务表、弹性位、已记录 / 已跳过折叠区；「今日暂缓（未改期）」独立展示并可恢复 |
 | `plan.js` | `ZX.views.plan` | 计划页：可行性 R 与刻度、学期节律带、未来 7 天负载周图、本周日程块；暂缓项独立展示并可恢复，不占普通日程块 |
 | `data.js` | `ZX.views.data` | 数据页：本周概览、三段式周报（结论 / 依据 / 已执行）、趋势、科目结构与偏差归因 |
-| `me.js` | `ZX.views.me` | 我的页：画像与来源治理区（阶段目标 / 每周可用时段 / 时区，逐项来源可见且分别提供编辑入口，只含用户明确提供或确认的内容，不展示推断；种子示例目标 `g_2027` 如实标注「示例数据」）、可用时段、通知策略（文案名实一致：打开应用时快照式检查，不后台推送）、数据与隐私（导出 / 删除）、显示与动效；目标参数编辑不自动重建任务，时区编辑不移动既有日期；删除阶段目标入口覆盖 `user` / `clarify` 来源与旧数据（`removed` 不再提供） |
+| `me.js` | `ZX.views.me` | 我的页：画像与来源治理区（阶段目标 / 每周可用时段 / 时区，逐项来源可见且分别提供编辑入口，只含用户明确提供或确认的内容，不展示推断；种子示例目标 `g_2027` 如实标注「示例数据」）、记忆候选与管理（证据、采纳 / 拒绝 / 纠正 / 删除 / 冲突替换 / 过期）、可用时段、通知策略（文案名实一致：打开应用时快照式检查，不后台推送）、数据与隐私（导出 / 删除）、显示与动效；目标参数编辑不自动重建任务，时区编辑不移动既有日期；删除阶段目标入口覆盖 `user` / `clarify` 来源与旧数据（`removed` 不再提供） |
 
 ### 2.4 前端调用面（`assets/js/api.js`）
 
@@ -216,7 +218,7 @@
 
 ## 9. 验证协议
 
-每个前端改动必须跑完以下检查。测试持续新增：测试文件清单用 `HANDOFF.md` §1 的命令实时查看，测试总数与通过 / 失败 / 跳过情况以本次 `npm test` 输出为准，不保留固定数量快照。Node VM 单测只验证模拟环境中的逻辑，**不替代真实浏览器验收**；`.tools/browser-acceptance.py` 在随机端口、合成存储和无持久化 Chromium 中验证当前 DOM-first 产品路径、隐藏 GL 暂停、异常降级、交互与有限语义场景。`optional-a7` 另建强制可见夹具，覆盖 100/500 任务批量分段与 200 条长对话增量克隆，不把隐藏舞台通过当作可见视觉验收。下表是验收要求，不代表本文已执行或已通过。
+每个前端改动必须跑完以下检查。测试持续新增：测试文件清单用 `HANDOFF.md` §1 的命令实时查看，测试总数与通过 / 失败 / 跳过情况以本次 `npm test` 输出为准，不保留固定数量快照。Node VM 单测只验证模拟环境中的逻辑，**不替代真实浏览器验收**；`.tools/browser-acceptance.py` 在随机端口、合成存储和无持久化 Chromium 中验证当前 DOM-first 产品路径、隐藏 GL 暂停、异常降级、交互、有限语义场景与 `optional-memory` 记忆生命周期。`optional-a7` 另建强制可见夹具，覆盖 100/500 任务批量分段与 200 条长对话增量克隆，不把隐藏舞台通过当作可见视觉验收。下表是验收要求，不代表本文已执行或已通过。
 
 | 检查 | 命令 | 判定标准 |
 |---|---|---|
@@ -232,7 +234,7 @@
 | 本地模式在线提示 | 启动服务后刷新；仅允许 `/api/health` 成功 | 无旧 pending 时顶栏为圆点 +「本地主数据 · 服务端仅计算」；Network 中启动和 `online` 事件无 `/api/state`、`/api/sync/ops`、`/api/plan/review`、`/api/replan/confirm`、`/api/replan/undo` 请求 |
 | 离线指示与旧队列 | 停服后刷新；预置含旧 pending 的 `zx.op_queue` | 顶栏出现 `.sync-offline` 头像且不破图，基础文案为「离线 · 本地可用」；离线顶栏附「旧队列已隔离 N」，「我的」页显示「N 项已隔离」，`.sync-pending` 不显示待处理数字；恢复服务后顶栏显示「本地主数据 · 旧队列已隔离 N」，只更新计算可达状态 |
 | 本机确认 / 撤销 / 否决 | 生成重排并确认，在确认卡点击压缩/顺延否决，再撤销；分别断网与联网执行 | 业务结果一致，确认/否决/撤销只修改本机 overlay；否决按钮绑定 draft/planVersion，旧卡拒绝；不请求服务端 confirm / undo，不使用服务端 `draftId` 判定生效 |
-| 同时写边界 | `optional-a8` 两页在同一基线修改后经 BroadcastChannel 同时调用 `saveOverlay()` | 记录两页返回值、最终标题与冲突状态；当前可能两页均返回 true 并发生后写覆盖，属于 A1 未解决边界，不得把该场景表述为原子 CAS 通过 |
+| 同时写边界 | `optional-a8` 两页在同一基线修改后经 BroadcastChannel 同时调用 `saveOverlay()` | 支持 IndexedDB 时返回一胜一负，输家恢复赢家 raw 并进入粘滞冲突，最终标题与赢家一致且无后写覆盖；无 IndexedDB 环境只验证同步顺序保护，不宣称原子 CAS |
 | M3 暂缓 | 将任务标记为 `deferred`，在今日 / 计划页检查并恢复 | 任务退出今日待办 / 时间带、计划普通块、挽救与重排候选；两页独立列表均可见「今日暂缓（未改期）」和「恢复」；计划日期不变，旧 `deferredTo` 不视为改期 |
 | overlay 加载保护 | 分别预置损坏 JSON、无效 v3、`version>3`、损坏落点模型，刷新后检查原键 | 原 `zx.overlay` 字节不变，显示「本地数据加载失败 · 已暂停覆盖」；启动渲染不覆盖；显式导入有效备份或确认删除后才恢复写入 |
 | 旧数据隔离 | 记录 `zx.op_queue` / `zx.pending_plan` 原始字节，执行启动、渲染、排程、重排、备份导入 | 两键原字节不变；无 op 上行或计划自动复核；`pendingCount=0`，`legacyPendingCount` 仅统计旧 pending；界面显示「N 项已隔离」 |

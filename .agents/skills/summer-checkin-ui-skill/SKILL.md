@@ -24,13 +24,13 @@ Nova is a classic-script, zero-build frontend that must work from `file://` and 
 
 ## Design Rules
 
-- Reuse existing semantic tokens such as `--bg`, `--bg2`, `--panel`, `--txt`, `--txt2`, `--txt3`, `--ac`, `--warn`, `--bad`, `--line`, `--line2`, and spacing/font tokens. Do not hardcode new hex colors in components.
+- Reuse existing semantic tokens such as `--bg`, `--panel`, `--panel2`, `--txt`, `--txt2`, `--txt3`, `--ac`, `--ac-ink`, `--warn`, `--bad`, `--line`, `--line2`, and spacing/font tokens. Do not hardcode new hex colors in components.
 - Keep the current light clay identity: `color-scheme: light`, white panels with three-layer clay shadows (outer colored drop + inner dark + inner bright), large radii (`--r:18px` / `--r-lg:26px`), light background, and the `html[data-tab]` authoritative palette. Mint is a whitelist exception, not the theme. Fix hierarchy, density, contrast, and alignment rather than introducing a new theme.
 - Use full-width sections and restrained framed elements. Avoid nested cards, decorative card stacks, oversized hero copy, gradient orbs, and unrelated visual churn.
 - Typography uses the existing scale and `var(--fs-body)`. Do not scale body text with viewport width. Long labels wrap or truncate without overlapping controls.
-- Every interactive control has visible `:hover`, `:focus-visible`, `:active`, and `disabled` states. Touch targets are at least 44px; secondary actions cannot depend on hover.
+- Every interactive control has visible `:hover`, `:focus-visible`, `:active`, and `disabled` states. Follow the locked geometry in `docs/DESIGN.md` (PC controls ≥24px; standard buttons 36px, 32px on mobile) and verify real touch hit areas in the browser. Secondary actions cannot depend on hover.
 - Icon-only controls need an accessible name. Preserve `lang="zh-CN"`, one main landmark, navigation semantics, dialog focus behavior, and live-region attributes.
-- Respect `zx.ui_prefs.motion` and `prefers-reduced-motion`. Collapse nonessential transitions under reduced motion; never hide content until an animation callback runs.
+- Respect `zx.ui_prefs.motion` and `prefers-reduced-motion`. An explicit user choice wins; only an unset motion preference follows the system reduce setting. Keep content readable immediately when motion is unavailable.
 - Do not impose fixed 100ms/200ms reveal deadlines. Verify that content is readable immediately and that no failed observer can leave it transparent.
 - For GL work, preserve DOM fallback, hidden-stage pause/lazy initialization, context-loss handling, and single rAF ownership.
 

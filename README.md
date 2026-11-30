@@ -1,5 +1,7 @@
 # 诺瓦 Nova · 学生日程助理
 
+> 当前实现：`nova@1.1.0` · 文档核对日期：2026-11-30
+
 诺瓦把"我想考过 XX"变成每天做得完的任务：用自然语言说明目标、截止日与可投入时间，确定性引擎评估可行性并排出 30 分钟粒度的日程；执行时计时记录，落后时预览重排，周末生成周报复盘。
 
 **本地优先**：无账号、无云同步，业务数据只存在你自己的设备上。排程与重排全部由确定性引擎完成——相同输入必得相同输出，每一步可解释、可复现。可选接入 LLM，负责澄清需求、建议拆解与白名单语义路由，日程块始终由引擎生成。界面为浅色黏土质感设计，当前五页均为 DOM-first；WebGL/CSS3D 模块保留，但舞台默认隐藏，吉祥物诺瓦形象正常显示。
@@ -35,7 +37,7 @@ npm start    # 零第三方依赖，无需 npm install
 
 ## 数据与隐私
 
-- **数据在本机**：业务主数据存于浏览器本地；服务端仅提供健康检查、鉴权与计算能力，默认只监听 `127.0.0.1`。数据无云端副本，清理浏览器数据或换设备前，请先在"我的"导出 JSON 备份。
+- **数据在本机**：业务主数据存于浏览器本地；服务端仅提供健康检查、鉴权与计算能力，默认只监听 `127.0.0.1`。支持 IndexedDB 时以其原子 CAS 镜像协调多标签页写入，再镜像到 `localStorage`；数据无云端副本，清理浏览器数据或换设备前，请先在「我的」导出 JSON 备份。
 - **云模型同意**：`zx.privacy.cloudLlm` 默认关闭。开启后只发送澄清文本、需求画像、最近 6 轮路由上下文、聚合执行近况与已采纳记忆；不发送业务主数据、执行正文、token 或旧队列。关闭后后续 LLM 请求在联网前拒绝。
 - **记忆边界**：候选只从近 30 天非补录执行记录本地生成，必须主动采纳才会进入后续建议；拒绝、删除或过期后停用。完整 JSON 备份包含记忆，旧备份缺少 `memory` 时按空列表兼容。
 - **脱敏追踪**：`zx.agentTrace` 在本机保留最近 100 条流程元数据，包括请求 ID、工具、阶段、状态、计划/规则/引擎版本、草案 ID 与耗时；不记录提示词、用户正文、任务标题或 token。
@@ -45,10 +47,34 @@ npm start    # 零第三方依赖，无需 npm install
 
 ## 开发
 
-- `npm test` 运行全量测试（引擎单测、HTTP 冒烟、前端 VM 测试、资产门禁）
-- `npm run dev` 启动监听服务；`npm run audit` 运行 CSS 审计
-- 修改 `shared/engine/` 后执行 `npm run build:engine` 生成产物，勿手改 `assets/js/rhythm.build.js`
+### 常用命令
 
-架构与协作契约详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/HANDOFF.md](docs/HANDOFF.md)、[docs/FRONTEND-CONTRACT.md](docs/FRONTEND-CONTRACT.md)；前端设计系统（字号/字重/间距/组件状态/禁改清单）见 [docs/DESIGN.md](docs/DESIGN.md)，活组件库 [docs/design-gallery.html](docs/design-gallery.html)（file:// 双击打开）。
+| 命令 | 用途 |
+|---|---|
+| `npm start` | 先重建引擎产物，再启动服务；默认访问 `http://127.0.0.1:8787/` |
+| `npm run dev` | 监听服务源码变化；不会预构建引擎，改过 `shared/engine/` 时先执行 `npm run build:engine` |
+| `npm test` | 先重建引擎，再运行引擎、HTTP、前端 VM 与资产门禁测试 |
+| `npm run check:engine` | 只读校验 `assets/js/rhythm.build.js` 与源码同步 |
+| `npm run build:engine` | 单独重建浏览器引擎产物 |
+| `npm run audit` | 检查 CSS 括号、token、硬编码色、选择器与死类候选 |
+| `npm run bench:replan` | 运行 8–500 任务的确定性重排基准 |
+| `npm run bench:placement` | 运行 100/500 任务的落点模型查询基准 |
+
+其他生成与维护入口：
+
+- 形象素材：`node scripts/build-mascot-v4.js`；Three.js vendor：先 `npm pack three@0.152.2` 并解包，再执行 `node scripts/build-vendor-three.mjs <解包目录>`。两者都不在 `npm scripts` 中，产物禁止手改。
+- 旧数据迁移：`node scripts/overlay-migration.js --help`；服务端历史数据盘点、备份与显式回收：`node scripts/server-data-admin.js --help`。涉及真实存储的删除、回收或恢复须单独授权，详见 [docs/HANDOFF.md](docs/HANDOFF.md)。
+
+### 文档导航
+
+| 文档 | 何时阅读 |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 当前架构、数据边界、引擎、API、配置与命令 |
+| [docs/HANDOFF.md](docs/HANDOFF.md) | 前后端接口、共享引擎、持久化、迁移与部署契约 |
+| [docs/FRONTEND-CONTRACT.md](docs/FRONTEND-CONTRACT.md) | 前端模块、存储键、交互与验收协议 |
+| [docs/DESIGN.md](docs/DESIGN.md) · [design-gallery.html](docs/design-gallery.html) | 设计 token、组件状态与活组件库 |
+| [docs/IP-DESIGN.md](docs/IP-DESIGN.md) | 诺瓦 v4 形象、配色与接入规范 |
+| [docs/PRD-NOVA-AGENT-EVOLUTION.md](docs/PRD-NOVA-AGENT-EVOLUTION.md) | Agent 化演进、已实施能力与待决策项 |
+| [.agents/skills/summer-checkin-ui-skill/SKILL.md](.agents/skills/summer-checkin-ui-skill/SKILL.md) | UI 审计与样式改动工作流；外部设计参考不覆盖 Nova 契约 |
 
 [MIT 许可证](LICENSE)
