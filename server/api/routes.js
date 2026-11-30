@@ -367,7 +367,7 @@ function createRouter(store, auth) {
   function llmRouteRoute(body) {
     const b = needObject(body);
     needString(b.text, 'text');
-    return llm.routeIntent(b.text, b.catalog || []);
+    return llm.routeIntent(b.text, b.catalog || [], b.context);
   }
 
   /* ── 路由注册表（单一事实源）───────────────────────────────────────────

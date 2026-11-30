@@ -434,6 +434,38 @@ test('routeIntent：入参校验 E1001（空文本 / 超长 / 目录非法 / 名
   } finally { restoreFetch(); clearLlmEnv(); }
 });
 
+test('routeIntent：最近上下文按顺序进入提示词，当前输入只出现一次', async () => {
+  setLlmEnv();
+  const capture = [];
+  stubFetch('{"intent":"weekly_report","reply":"看看这周"}', capture);
+  try {
+    const prior = [
+      { role: 'user', content: '看看周报' },
+      { role: 'assistant', content: '已经打开数据页' }
+    ];
+    await llm.routeIntent('那现在呢', ROUTE_CATALOG, prior);
+    const messages = capture[0].body.messages;
+    assert.deepEqual(messages.slice(-3).map((m) => [m.role, m.content]), [
+      ['user', '看看周报'],
+      ['assistant', '已经打开数据页'],
+      ['user', '那现在呢']
+    ]);
+  } finally { restoreFetch(); clearLlmEnv(); }
+});
+
+test('routeIntent：上下文类型、轮数、角色与长度越界均在联网前拒绝', async () => {
+  setLlmEnv();
+  let fetched = false;
+  globalThis.fetch = () => { fetched = true; return Promise.resolve({}); };
+  try {
+    await assert.rejects(() => llm.routeIntent('hi', ROUTE_CATALOG, 'bad'), (e) => e.code === 'E1001');
+    await assert.rejects(() => llm.routeIntent('hi', ROUTE_CATALOG, Array.from({ length: 7 }, () => ({ role: 'user', content: 'x' }))), (e) => e.code === 'E1001');
+    await assert.rejects(() => llm.routeIntent('hi', ROUTE_CATALOG, [{ role: 'system', content: 'x' }]), (e) => e.code === 'E1001');
+    await assert.rejects(() => llm.routeIntent('hi', ROUTE_CATALOG, [{ role: 'user', content: 'x'.repeat(501) }]), (e) => e.code === 'E1001');
+    assert.equal(fetched, false);
+  } finally { restoreFetch(); clearLlmEnv(); }
+});
+
 test('HTTP 层：/api/llm/route 401 先于业务；E5012→502；正常 200；未配置 503', async () => {
   clearLlmEnv();
   const server = await start(0, '127.0.0.1');
@@ -454,6 +486,13 @@ test('HTTP 层：/api/llm/route 401 先于业务；E5012→502；正常 200；�
     });
     assert.equal(noText.status, 400);
     assert.equal((await noText.json()).error.code, 'E1001');
+
+    const badContext = await fetch(server.url + '/api/llm/route', {
+      method: 'POST', headers: auth,
+      body: JSON.stringify({ text: 'hi', catalog: ROUTE_CATALOG, context: 'bad' })
+    });
+    assert.equal(badContext.status, 400);
+    assert.equal((await badContext.json()).error.code, 'E1001');
 
     /* 已配置但输出非法 → E5012 → 502 */
     setLlmEnv();

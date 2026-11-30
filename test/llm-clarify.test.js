@@ -79,10 +79,11 @@ test('澄清会话：多轮追问 → 画像确认卡 → LLM 建议 → 校准 
     llmClarify: () => { calls.clarify++; return pending.p; },
     llmAnalyze: (p) => {
       calls.analyze++;
+      const json = (o) => JSON.parse(JSON.stringify(o));
       assert.equal(p.profile.goalName, '2027 考研 · 计算机');
+      assert.deepEqual(json(p.history.memories), [{ id: 'mem_1', category: 'preferred-slot', content: '近期上午执行记录较多' }]);
       /* history 近况快照：聚合数值口径（窗口 7 天、补录单列、负值与窗外滤除）。
          对象产自 VM 沙箱（原型异域），先 JSON 往返归一到测试域再比较 */
-      const json = (o) => JSON.parse(JSON.stringify(o));
       assert.deepEqual(json(p.history.recent7d), { activeDays: 2, minutes: 165, sessions: 4, backfillMinutes: 60 });
       assert.deepEqual(json(p.history.replan), { adopted: 1, total: 2 });
       assert.equal(p.history.consecutiveZeroDays, 2);
@@ -124,6 +125,7 @@ test('澄清会话：多轮追问 → 画像确认卡 → LLM 建议 → 校准 
   };
   ZX.engine = { feasibilityNow: feasStub({ v: 50 }) };
   ZX.flows.goal = { open() {}, apply() { calls.apply++; } };
+  ZX.flows.memory = { forPrompt: () => [{ id: 'mem_1', category: 'preferred-slot', content: '近期上午执行记录较多' }] };
 
   ZX.flows.clarify.start('新建目标');
   assert.ok(ZX.flows.clarify.active());
@@ -162,6 +164,16 @@ test('澄清会话：多轮追问 → 画像确认卡 → LLM 建议 → 校准 
   await flush();
   assert.match(says.at(-1)[0], /确认，开始排程/);
   assert.match(says.at(-1)[0], /高数 · 极限与连续 40 题/);
+  assert.match(says.at(-1)[0], /输入摘要/);
+  assert.match(says.at(-1)[0], /用户确认/);
+  assert.match(says.at(-1)[0], /模型建议/);
+  assert.match(says.at(-1)[0], /参考记忆/);
+  assert.match(says.at(-1)[0], /近期上午执行记录较多/);
+  assert.match(says.at(-1)[0], /系统计算/);
+  assert.match(says.at(-1)[0], /planner-1\.0\.0/);
+  assert.match(says.at(-1)[0], /nova-schedule-p0-1/);
+  assert.match(says.at(-1)[0], /草案/);
+  assert.match(says.at(-1)[0], /待确认/);
   /* 校准只调参数，不重调 LLM */
   assert.equal(calls.analyze, 1);
 
@@ -170,6 +182,10 @@ test('澄清会话：多轮追问 → 画像确认卡 → LLM 建议 → 校准 
   assert.equal(calls.apply, 1);
   assert.equal(ZX.state.goalDraft.name, '2027 考研 · 计算机');
   assert.equal(ZX.state.goalDraft.source, 'clarify');
+  assert.match(ZX.state.goalDraft.draftId, /^clarify-/);
+  assert.equal(ZX.state.goalDraft.provenance.engineVersion, 'planner-1.0.0');
+  assert.equal(ZX.state.goalDraft.provenance.rulesVersion, 'nova-schedule-p0-1');
+  assert.equal(ZX.state.goalDraft.provenance.usedMemories[0].id, 'mem_1');
   assert.equal(ZX.state.goalDraft.demand, 913);
   assert.equal(ZX.state.goalDraft.weeklyH, 45);
   assert.equal(ZX.state.planDraft.length, 2);
@@ -248,6 +264,29 @@ test('降级链：未配置自动回落四步表单，且后续 start 不再打�
   ZX.flows.clarify.start('新建目标');
   await flush();
   assert.equal(clarifyCalls, 1);
+  assert.equal(openCalls, 2);
+});
+
+test('云模型同意关闭：说明隐私开关并回落表单，不锁定后续重试', async () => {
+  const { ZX } = makeSandbox();
+  const says = [];
+  let clarifyCalls = 0;
+  let openCalls = 0;
+  ZX.assistant = { say: (html) => says.push(html), typing: () => ({ remove() {} }) };
+  ZX.api = {
+    llmClarify: () => { clarifyCalls++; return Promise.reject({ code: 'LLM_CONSENT_REQUIRED' }); },
+    isOnline: () => true
+  };
+  ZX.engine = { feasibilityNow: () => ({ R: 1 }) };
+  ZX.flows.goal = { open: () => { openCalls++; }, apply() {} };
+  ZX.flows.clarify.start('新建目标');
+  await flush();
+  assert.equal(openCalls, 1);
+  assert.match(says.at(-1), /云模型处理当前关闭/);
+  assert.match(says.at(-1), /数据与隐私/);
+  ZX.flows.clarify.start('新建目标');
+  await flush();
+  assert.equal(clarifyCalls, 2, '同意关闭不得进入永久 llmDown');
   assert.equal(openCalls, 2);
 });
 

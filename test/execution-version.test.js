@@ -78,7 +78,7 @@ test('本地重排快照跨刷新恢复，清除后不再恢复', () => {
 });
 
 test('清除本地计划时也清除重排留痕，保留无关存储', () => {
-  const storage = new Map([['zx.replanTrace', '[]'], ['zx.scheduleTrace', '[]'], ['zx.executionTrace', '[]'], ['zx.syncTrace', '[]'], ['unrelated', 'keep']]);
+  const storage = new Map([['zx.replanTrace', '[]'], ['zx.scheduleTrace', '[]'], ['zx.executionTrace', '[]'], ['zx.syncTrace', '[]'], ['zx.agentTrace', '[]'], ['unrelated', 'keep']]);
   const { ZX } = boot(storage);
   ZX.state.saveOverlay();
   assert.equal(storage.has('zx.overlay'), true);
@@ -88,6 +88,7 @@ test('清除本地计划时也清除重排留痕，保留无关存储', () => {
   assert.equal(storage.has('zx.scheduleTrace'), false);
   assert.equal(storage.has('zx.executionTrace'), false);
   assert.equal(storage.has('zx.syncTrace'), false);
+  assert.equal(storage.has('zx.agentTrace'), false);
   assert.equal(storage.get('unrelated'), 'keep');
 });
 test('确认删除阶段目标后，刷新保留计划和记录，CSV 不再导出目标', async () => {

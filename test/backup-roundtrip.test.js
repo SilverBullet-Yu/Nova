@@ -11,7 +11,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 const read = (disk, key) => disk.has(key) ? disk.get(key) : null;
 
 // 全部状态都在 Map 中；不加载 main.js、服务端或真实浏览器存储。
-function boot(disk = new Map()) {
+function boot(disk = new Map(), options) {
   const stored = H.storage(disk);
   const faults = { trash: 0, overlay: 0, discardOverlay: 0, corruptOverlay: 0, overlayRemoveRead: 0 };
   const localStorage = {
@@ -52,14 +52,15 @@ function boot(disk = new Map()) {
     querySelectorAll() { return []; },
     getElementById(id) { return elements['#' + id] || null; }
   };
-  const ZX = {
+  const ZX = options && options.localOverlayStore ? { localOverlayStore: options.localOverlayStore } : {};
+  Object.assign(ZX, {
     api: { queueOp() {}, invalidatePendingSync() {}, clearPendingPlan() { stored.localStorage.removeItem('zx.pending_plan'); }, pendingCount: () => 0 },
     ui: {
       confirm: async options => { confirmCalls.push(options); return confirmResult; },
       toast: (message, kind) => notices.push([message, kind || ''])
     },
     render: options => { if (!(options && options.skipOverlaySave)) ZX.state.saveOverlay(); }
-  };
+  });
   const window = {
     ZX, Rhythm: { seed, placementModel: P }, localStorage, document,
     location: { reload() {} },
@@ -73,9 +74,13 @@ function boot(disk = new Map()) {
     vm.runInContext(fs.readFileSync(require.resolve('../' + file), 'utf8'), context, { filename: file });
   }
   return {
-    ZX, disk, faults, input, notices, warnings, confirmCalls, listeners,
+    ZX, disk, localStorage, faults, input, notices, warnings, confirmCalls, listeners,
     setConfirm: value => { confirmResult = value; }
   };
+}
+
+async function flushStore() {
+  await new Promise((resolve) => setImmediate(resolve));
 }
 
 function populate(app, title = '完整备份任务') {
@@ -103,6 +108,38 @@ function populate(app, title = '完整备份任务') {
 function validBackup(app) {
   return app.ZX.settings.exportBackup();
 }
+
+test('完整备份导入：IDB 已提交但 localStorage 镜像失败时回滚 IDB', async () => {
+  const source = boot();
+  populate(source, '导入源目标');
+  const backup = validBackup(source);
+
+  const disk = new Map();
+  const store = H.memoryOverlayStore();
+  const target = boot(disk, { localOverlayStore: store });
+  target.ZX.state.tasks[0].title = '导入前基线';
+  assert.equal(await target.ZX.state.saveOverlay(), true);
+  await flushStore();
+  const before = disk.get('zx.overlay');
+
+  const nativeSet = target.localStorage.setItem;
+  let failOnce = true;
+  target.localStorage.setItem = (key, value) => {
+    if (key === 'zx.overlay' && failOnce) {
+      failOnce = false;
+      throw new Error('synthetic quota');
+    }
+    return nativeSet(key, value);
+  };
+  assert.equal(await target.ZX.settings.importBackup(JSON.stringify(backup)), false);
+  assert.equal(disk.get('zx.overlay'), before);
+  const record = await store.read();
+  assert.equal(JSON.parse(record.overlay).tasks[0].title, '导入前基线', '失败导入不得留在 IDB');
+
+  const reloaded = boot(disk, { localOverlayStore: store }).ZX.state;
+  await flushStore();
+  assert.equal(reloaded.tasks[0].title, '导入前基线', '刷新后不得复活失败的导入');
+});
 
 test('legacy 弹性占用与降载防重纳入可选 overlay/备份字段且可恢复', async () => {
   const source = boot();
@@ -261,6 +298,29 @@ test('完整备份往返保留全部业务字段，覆盖前快照可经 7 天 t
   assert.equal(await target.ZX.settings.restore(), true);
   assert.deepEqual(plain(target.ZX.state.exportSnapshot()), previous);
   assert.equal(target.disk.has('zx.trash'), false);
+});
+
+test('完整备份保留记忆候选与已采纳记忆，旧备份缺 memory 仍兼容', async () => {
+  const source = boot();
+  populate(source, '记忆备份基线');
+  source.ZX.state.memory = [{
+    id: 'mem_test_1', category: 'preferred-slot', content: '近期上午记录较多',
+    sourceType: 'user-confirmed', status: 'accepted',
+    evidence: { sessionIds: ['s1'], count: 3, windowDays: 30, metric: { slot: '08–12' } },
+    fingerprint: 'preferred-slot:0', createdAt: 1000, updatedAt: 1000, expiresAt: 9999999999999, confirmedAt: 1000
+  }];
+  assert.equal(source.ZX.state.saveOverlay(), true);
+  const backup = source.ZX.settings.exportBackup();
+  const target = boot();
+  assert.equal(await target.ZX.settings.importBackup(JSON.stringify(backup)), true);
+  assert.equal(target.ZX.state.memory.length, 1);
+  assert.equal(target.ZX.state.memory[0].status, 'accepted');
+
+  const legacy = JSON.parse(JSON.stringify(backup));
+  delete legacy.snapshot.memory;
+  const legacyTarget = boot();
+  assert.equal(await legacyTarget.ZX.settings.importBackup(JSON.stringify(legacy)), true);
+  assert.deepEqual(plain(legacyTarget.ZX.state.memory), []);
 });
 
 test('备份拒绝 placementModel.unplanned 的悬空任务引用', async () => {

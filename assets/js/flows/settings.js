@@ -11,6 +11,7 @@ window.ZX = window.ZX || {};
   'use strict';
 
   var U = ZX.util;
+  function memoryModel() { return window.Rhythm && window.Rhythm.memoryModel; }
 
   var TRASH_KEY = 'zx.trash';
   var FLASH_KEY = 'zx.flash';
@@ -64,6 +65,14 @@ window.ZX = window.ZX || {};
 
   function grid() { return ensure(); }
 
+  function runTransaction(mutate, onSuccess, onError) {
+    var result;
+    try { result = ZX.state.transact(mutate); }
+    catch (e) { if (onError) onError(e); return; }
+    if (result && typeof result.then === 'function') result.then(onSuccess, onError);
+    else if (onSuccess) onSuccess();
+  }
+
   function metrics() {
     var g = ensure();
     var segs = 0, hours = 0;
@@ -114,42 +123,143 @@ window.ZX = window.ZX || {};
     }
     if (s < 0 || s > 3) return;
     var g = ensure();
-    g[d][s] = !g[d][s];
-    ZX.state.availSource = 'user';
-    if (ZX.state.saveOverlay() === false) ZX.ui.toast('本机保存失败，修改仅在当前页面；刷新可能丢失', 'warn');
-    queueAvail('toggle', { day: d, slot: s, value: g[d][s] });
-    syncDom();
-    warnAvailabilityChanged();
-    U.refocus(U.$('.sd-cell[data-day="' + d + '"][data-slot="' + s + '"]'));
+    var value = !g[d][s];
+    runTransaction(function () {
+      g[d][s] = value;
+      ZX.state.availSource = 'user';
+    }, function () {
+      queueAvail('toggle', { day: d, slot: s, value: value });
+      syncDom();
+      warnAvailabilityChanged();
+      U.refocus(U.$('.sd-cell[data-day="' + d + '"][data-slot="' + s + '"]'));
+    }, function () {
+      ZX.ui.toast('本机保存失败，修改已回滚', 'warn');
+    });
   }
 
   /* kind: copy（周一到工作日） / clear（全部清空） / reset（恢复默认） */
   function bulk(kind) {
     var g = ensure();
+    var next;
     var message;
+    var field;
     if (kind === 'copy') {
-      for (var d = 1; d <= 4; d++) g[d] = g[0].slice();
-      queueAvail('copyMon', U.clone(g));
+      next = g.map(function (row) { return row.slice(); });
+      for (var d = 1; d <= 4; d++) next[d] = next[0].slice();
+      field = 'copyMon';
       message = '已把周一的可用时段复制到工作日';
     } else if (kind === 'clear') {
-      g = zeroGrid();
-      ZX.state.avail = g;
-      queueAvail('clear', U.clone(g));
+      next = zeroGrid();
+      field = 'clear';
       message = '已清空全部时段';
     } else if (kind === 'reset') {
-      g = normGrid(DEFAULT_GRID);
-      ZX.state.avail = g;
-      queueAvail('reset', U.clone(g));
+      next = normGrid(DEFAULT_GRID);
+      field = 'reset';
       message = '已恢复默认时段';
     } else {
       return;
     }
-    ZX.state.availSource = kind === 'reset' ? 'default' : 'user';
-    if (ZX.state.saveOverlay() === false) ZX.ui.toast('本机保存失败，修改仅在当前页面；刷新可能丢失', 'warn');
-    else ZX.ui.toast(message);
-    syncDom();
-    warnAvailabilityChanged();
-    U.refocus(U.$('[data-act="avail-bulk"][data-kind="' + kind + '"]'));
+    runTransaction(function () {
+      ZX.state.avail = next;
+      ZX.state.availSource = kind === 'reset' ? 'default' : 'user';
+    }, function () {
+      queueAvail(field, U.clone(next));
+      ZX.ui.toast(message);
+      syncDom();
+      warnAvailabilityChanged();
+      U.refocus(U.$('[data-act="avail-bulk"][data-kind="' + kind + '"]'));
+    }, function () {
+      ZX.ui.toast('本机保存失败，修改已回滚', 'warn');
+    });
+  }
+
+  /* ---------- 画像字段级编辑 ---------- */
+  function editGoal() {
+    var S = ZX.state;
+    var goal = S.goal;
+    if (!goal || goal.source === 'removed') {
+      ZX.ui.toast('请先新建阶段目标', 'warn');
+      return;
+    }
+    var ctl = ZX.ui.sheet({
+      eyebrow: 'PROFILE / 阶段目标',
+      title: '编辑阶段目标',
+      sub: '只修改目标参数，不自动重建现有任务与落点。',
+      body: '<div class="field"><label for="profileGoalName">目标名称</label>' +
+        '<input class="input" id="profileGoalName" maxlength="200" value="' + U.esc(goal.name || '') + '" autofocus></div>' +
+        '<div class="field"><label for="profileGoalDeadline">截止日期</label>' +
+        '<input class="input mono" id="profileGoalDeadline" type="date" value="' + U.esc(goal.deadline || '') + '"></div>' +
+        '<div class="field"><label for="profileGoalWeekly">每周投入（小时）</label>' +
+        '<input class="input mono" id="profileGoalWeekly" type="number" min="1" max="80" step="1" value="' + U.num(S.feas.weeklyH, 0) + '"></div>',
+      footer: '<button class="btn ghost" data-profile-goal-cancel>取消</button><button class="btn" data-profile-goal-save>保存目标参数</button>'
+    });
+    ctl.$('[data-profile-goal-cancel]').addEventListener('click', function () { ctl.close('cancelled'); });
+    ctl.$('[data-profile-goal-save]').addEventListener('click', function () {
+      var name = String(ctl.$('#profileGoalName').value || '').trim();
+      var deadline = String(ctl.$('#profileGoalDeadline').value || '').trim();
+      var weeklyH = Number(ctl.$('#profileGoalWeekly').value);
+      var day = U.parseDay(deadline);
+      if (!name || name.length > 200) { ZX.ui.toast('目标名称需为 1–200 字', 'warn'); return; }
+      if (!day || day <= U.today0()) { ZX.ui.toast('截止日期必须晚于今天', 'warn'); return; }
+      if (!Number.isFinite(weeklyH) || weeklyH < 1 || weeklyH > 80) { ZX.ui.toast('每周投入需为 1–80 小时', 'warn'); return; }
+      var weeks = Math.max(1, Math.floor((day.getTime() - U.today0().getTime()) / 604800000));
+      runTransaction(function () {
+        S.goal = Object.assign({}, S.goal, { name: name, deadline: deadline, weeks: weeks, source: 'user', editedAt: Date.now() });
+        S.feas = Object.assign({}, S.feas, { weeklyH: Math.round(weeklyH), weeks: weeks });
+      }, function () {
+        ctl.close('saved');
+        ZX.render({ skipOverlaySave: true });
+        ZX.ui.toast('目标参数已更新；现有任务与落点未自动重建');
+      }, function () {
+        ZX.ui.toast('目标参数未保存，已回滚', 'warn');
+      });
+    });
+  }
+
+  function editTimezone() {
+    var S = ZX.state;
+    if (!S.placementModel) {
+      ZX.ui.toast('请先生成计划，再记录时区', 'warn');
+      return;
+    }
+    var current = S.placementModel.timezone || '';
+    var ctl = ZX.ui.sheet({
+      eyebrow: 'PROFILE / 时区',
+      title: '编辑排程时区',
+      sub: '只更新时区记录，不移动已有任务日期或区块。',
+      body: '<div class="field"><label for="profileTimezone">IANA 时区</label>' +
+        '<input class="input mono" id="profileTimezone" maxlength="80" value="' + U.esc(current) + '" placeholder="Asia/Shanghai" autofocus></div>' +
+        '<p class="pref-note">例如 Asia/Shanghai、Asia/Tokyo、America/New_York。</p>',
+      footer: '<button class="btn ghost" data-profile-timezone-cancel>取消</button><button class="btn" data-profile-timezone-save>保存时区</button>'
+    });
+    ctl.$('[data-profile-timezone-cancel]').addEventListener('click', function () { ctl.close('cancelled'); });
+    ctl.$('[data-profile-timezone-save]').addEventListener('click', function () {
+      var timezone = String(ctl.$('#profileTimezone').value || '').trim();
+      try {
+        new Intl.DateTimeFormat('zh-CN', { timeZone: timezone }).format();
+      } catch (e) {
+        ZX.ui.toast('时区不是有效的 IANA 名称', 'warn');
+        return;
+      }
+      runTransaction(function () {
+        S.placementModel = Object.assign({}, S.placementModel, { timezone: timezone });
+        if (S.syncPlacementProjection) S.syncPlacementProjection();
+      }, function () {
+        ctl.close('saved');
+        ZX.render({ skipOverlaySave: true });
+        ZX.ui.toast('时区已更新；任务日期与区块保持不变');
+      }, function () {
+        ZX.ui.toast('时区未保存，已回滚', 'warn');
+      });
+    });
+  }
+
+  function focusAvailability() {
+    var grid = U.$('.sd-avail-grid');
+    if (!grid) return;
+    if (grid.scrollIntoView) grid.scrollIntoView({ block: 'center' });
+    var first = grid.querySelector('.sd-cell:not([disabled])');
+    if (first && first.focus) first.focus();
   }
 
   /* ---------- 导出（本地 CSV，无后端可用；pad2 用 util.js 共用实现） ---------- */
@@ -324,7 +434,7 @@ window.ZX = window.ZX || {};
   function validateSnapshot(snapshot) {
     if (!isObject(snapshot)) throw new Error('snapshot 必须是对象');
     var missing = SNAPSHOT_FIELDS.filter(function (key) {
-      return ['placementModel', 'consecutiveZeroDays', 'interrupted', 'rescueRecord'].indexOf(key) < 0 &&
+      return ['placementModel', 'consecutiveZeroDays', 'interrupted', 'rescueRecord', 'memory'].indexOf(key) < 0 &&
         !Object.prototype.hasOwnProperty.call(snapshot, key);
     });
     if (missing.length) throw new Error('snapshot 缺少字段：' + missing.join(', '));
@@ -371,6 +481,11 @@ window.ZX = window.ZX || {};
     if (['token', 'opQueue', 'op_queue', 'queue'].some(function (key) {
       return Object.prototype.hasOwnProperty.call(snapshot, key);
     })) throw new Error('snapshot 不得包含凭据或操作队列');
+    if (snapshot.memory !== undefined) {
+      if (!Array.isArray(snapshot.memory)) throw new Error('memory 必须是对象数组');
+      var M = memoryModel();
+      if (M && typeof M.normalize === 'function') M.normalize(snapshot.memory);
+    }
     validateSafeStrings(snapshot, 'snapshot');
     function validateTask(task, label) {
       validateId(task.id, label + '.id');
@@ -523,7 +638,11 @@ window.ZX = window.ZX || {};
   function restoreRawOverlay(raw, snapshot) {
     restoreRaw('zx.overlay', raw);
     if (snapshot && typeof ZX.state.applySnapshot === 'function') ZX.state.applySnapshot(snapshot);
-    ZX.state.applyOverlay();
+    var applied = ZX.state.applyOverlay();
+    if (applied === false) {
+      var current = readRawStrict('zx.overlay');
+      if (current !== raw) ZX.state.applyOverlay();
+    }
   }
 
   function withOverlayLock(task) {
@@ -566,11 +685,13 @@ window.ZX = window.ZX || {};
       var at = Date.now();
       trashTouched = true;
       writtenTrashRaw = JSON.stringify({ at: at, snapshot: previousSnapshot });
-      writeVerified(TRASH_KEY, writtenTrashRaw);
+      if (typeof S.commitTrash === 'function' && await S.commitTrash(writtenTrashRaw) === false) {
+        throw new Error('回收站写入失败');
+      }
 
       stage = '写入与回读校验';
       overlayTouched = true;
-      var committed = S.commitSnapshot(backup.snapshot);
+      var committed = await S.commitSnapshot(backup.snapshot);
       var writeEvidence = typeof S.overlayWriteEvidence === 'function' ? S.overlayWriteEvidence() : { attempt: null, verified: null };
       writtenRaw = writeEvidence.verified || writeEvidence.attempt || null;
       if (!committed) throw new Error('本机 overlay 写入失败');
@@ -617,13 +738,19 @@ window.ZX = window.ZX || {};
         try {
           var currentTrashRaw = readRawStrict(TRASH_KEY);
           if (currentTrashRaw === previousTrashRaw || currentTrashRaw === writtenTrashRaw) {
-            restoreRaw(TRASH_KEY, previousTrashRaw);
+            if (typeof S.commitTrash === 'function') {
+              if (await S.commitTrash(previousTrashRaw) === false) throw new Error('trash rollback failed');
+            } else restoreRaw(TRASH_KEY, previousTrashRaw);
           } else {
             preservedExternal = true;
           }
         } catch (rollbackError) {
           rollbackFailures.push('原 trash 回滚失败');
         }
+      }
+      if (preservedExternal) {
+        try { S.applyOverlay(); }
+        catch (reloadError) { rollbackFailures.push('外部写入重载失败'); }
       }
       ZX.ui.toast('完整备份导入失败（' + stage + '）：' + (e.message || '未知错误') +
         (rollbackFailures.length
@@ -667,6 +794,10 @@ window.ZX = window.ZX || {};
   function dropTrashIfUnchanged(expected) {
     try {
       if (readRawStrict(TRASH_KEY) !== expected) return true;
+      if (ZX.state && typeof ZX.state.commitTrash === 'function') {
+        ZX.state.commitTrash(null);
+        return true;
+      }
       window.localStorage.removeItem(TRASH_KEY);
       return readRawStrict(TRASH_KEY) === null;
     } catch (e) {
@@ -686,7 +817,7 @@ window.ZX = window.ZX || {};
     return t;
   }
 
-  function wipe() {
+  async function wipe() {
     var S = ZX.state;
     if (ZX.state.canDropOverlay && !ZX.state.canDropOverlay()) {
       ZX.ui.toast('无法确认当前存储未被另一标签页修改，已暂停删除以免覆盖；请先导出本页备份，再刷新页面', 'warn');
@@ -717,22 +848,27 @@ window.ZX = window.ZX || {};
       rescueRecord: U.clone(S.rescueRecord || null),
       replanHistory: U.clone(S.replanHistory || []),
       replanSnapshot: U.clone(S.replanned ? S.snapshot : null),
+      memory: U.clone(S.memory || []),
       at: Date.now()
     };
     var trash = JSON.stringify({ at: snap.at, snapshot: snap });
     try {
-      window.localStorage.setItem(TRASH_KEY, trash);
-      if (window.localStorage.getItem(TRASH_KEY) !== trash) throw new Error('trash not saved');
+      if (typeof S.commitTrash === 'function' && await S.commitTrash(trash) === false) {
+        throw new Error('trash not committed');
+      }
     } catch (e) {
       ZX.ui.toast('无法保存恢复快照，未删除数据', 'warn');
       return;
     }
     /* 旧 zx.op_queue 与 zx.pending_plan 原样保留隔离，不随业务数据删除。 */
-    var dropResult = ZX.state.dropOverlay ? ZX.state.dropOverlay() : false;
+    var dropResult = ZX.state.dropOverlay ? await ZX.state.dropOverlay() : false;
     if (dropResult === false) {
       var trashRollbackFailed = false;
       try {
-        if (readRawStrict(TRASH_KEY) === trash) restoreRaw(TRASH_KEY, previousTrashRaw);
+        if (readRawStrict(TRASH_KEY) === trash) {
+          if (typeof S.commitTrash === 'function') await S.commitTrash(previousTrashRaw);
+          else restoreRaw(TRASH_KEY, previousTrashRaw);
+        }
       } catch (e) {
         trashRollbackFailed = true;
       }
@@ -758,13 +894,17 @@ window.ZX = window.ZX || {};
     setTimeout(function () { window.location.reload(); }, 260);
   }
 
+  function canRemoveGoal(goal) {
+    return !!goal && ['user', 'clarify', 'legacy', undefined].indexOf(goal.source) >= 0;
+  }
+
   function confirmRemoveGoal() {
     var S = ZX.state;
     var goal = S.goal;
-    if (!goal || goal.source !== 'user') return Promise.resolve(false);
+    if (!canRemoveGoal(goal)) return Promise.resolve(false);
     return ZX.ui.confirm({ title: '删除阶段目标？', text: '仅移除本机阶段目标，保留已生成计划与执行记录。', okText: '删除阶段目标', danger: true }).then(async function (ok) {
       if (!ok || S.goal !== goal) return false;
-      return await withOverlayLock(function () {
+      return await withOverlayLock(async function () {
         var previousGoal = S.goal;
         var previousFeas = S.feas;
         var previousTrashRaw = readRawStrict(TRASH_KEY);
@@ -776,20 +916,24 @@ window.ZX = window.ZX || {};
             delete trash.snapshot.feas;
             nextTrashRaw = JSON.stringify({ at: trash.at, snapshot: trash.snapshot });
             if (readRawStrict(TRASH_KEY) !== previousTrashRaw) return false;
-            window.localStorage.setItem(TRASH_KEY, nextTrashRaw);
-            if (window.localStorage.getItem(TRASH_KEY) !== nextTrashRaw) throw new Error('trash not saved');
+            if (typeof S.commitTrash === 'function' && await S.commitTrash(nextTrashRaw) === false) {
+              throw new Error('trash not committed');
+            }
           }
           S.goal = { name: '未设置阶段目标', deadline: '', weeks: 0, target: '', source: 'removed' };
           S.feas = { weeklyH: 0, weeks: 0, discount: 0, demand: 0 };
           S.goalDraft = null;
           S.planDraft = null;
-          if (S.saveOverlay() === false) throw new Error('overlay not saved');
+          if (await S.saveOverlay() === false) throw new Error('overlay not saved');
           ZX.render();
           return true;
         } catch (e) {
           S.goal = previousGoal;
           S.feas = previousFeas;
-          try { restoreRaw(TRASH_KEY, previousTrashRaw); } catch (rollbackError) { /* keep explicit warning */ }
+          try {
+            if (typeof S.commitTrash === 'function') await S.commitTrash(previousTrashRaw);
+            else restoreRaw(TRASH_KEY, previousTrashRaw);
+          } catch (rollbackError) { /* keep explicit warning */ }
           ZX.render();
           ZX.ui.toast('删除目标未保存，已回滚；请导出备份后重试', 'warn');
           return false;
@@ -812,7 +956,7 @@ window.ZX = window.ZX || {};
 
   function restoreInfo() { return readTrash(); }
 
-  function restoreUnlocked() {
+  async function restoreUnlocked() {
     var trashRaw = readRawStrict(TRASH_KEY);
     var t = readTrash();
     if (!t) { ZX.ui.toast('没有可恢复的数据', 'warn'); return false; }
@@ -821,7 +965,7 @@ window.ZX = window.ZX || {};
     var previous = {};
     var previousPlanVersion = S.currentPlanVersion ? S.currentPlanVersion() : null;
     ['tasks', 'sessions', 'goal', 'feas', 'week', 'weekShift', 'placementModel', 'dayAssign', 'locks',
-      'notif', 'attrCounts', 'consecutiveZeroDays', 'interrupted', 'rescueRecord', 'replanHistory', 'snapshot', 'replanned', 'avail', 'availSource']
+      'notif', 'attrCounts', 'consecutiveZeroDays', 'interrupted', 'rescueRecord', 'replanHistory', 'snapshot', 'replanned', 'avail', 'availSource', 'memory']
       .forEach(function (key) { previous[key] = S[key]; });
     if (Array.isArray(s.tasks)) S.tasks = s.tasks.map(ZX.state.normTask);
     if (Array.isArray(s.sessions)) S.sessions = s.sessions;
@@ -839,6 +983,10 @@ window.ZX = window.ZX || {};
     if (s.notif && typeof s.notif === 'object') S.notif = s.notif;
     if (s.attrCounts && typeof s.attrCounts === 'object') S.attrCounts = s.attrCounts;
     if (Array.isArray(s.replanHistory)) S.replanHistory = s.replanHistory;
+    if (Array.isArray(s.memory)) {
+      var M = memoryModel();
+      S.memory = M && typeof M.normalize === 'function' ? M.normalize(s.memory) : s.memory;
+    }
     if (typeof s.consecutiveZeroDays === 'number' && isFinite(s.consecutiveZeroDays)) S.consecutiveZeroDays = s.consecutiveZeroDays;
     S.interrupted = s.interrupted === true;
     if (Object.prototype.hasOwnProperty.call(s, 'rescueRecord')) S.rescueRecord = s.rescueRecord ? U.clone(s.rescueRecord) : null;
@@ -855,7 +1003,7 @@ window.ZX = window.ZX || {};
     if (typeof S.restorePlanVersion === 'function') S.restorePlanVersion(s.planVersion);
     /* 先确认 overlay 已持久化，再丢弃唯一的恢复快照。 */
     var restoredAt = Date.now();
-    S.saveOverlay();
+    await S.saveOverlay(false, null, true);
     var saved;
     try { saved = JSON.parse(window.localStorage.getItem('zx.overlay') || 'null'); } catch (e) { saved = null; }
     var restoredFields = {
@@ -867,6 +1015,7 @@ window.ZX = window.ZX || {};
       rescueRecord: S.rescueRecord || null, replanHistory: S.replanHistory || [],
       replanSnapshot: S.replanned ? S.snapshot : null
     };
+    if (Array.isArray(S.memory) && S.memory.length) restoredFields.memory = S.memory;
     if (!saved || saved.at < restoredAt || Object.keys(restoredFields).some(function (key) {
       return JSON.stringify(saved[key]) !== JSON.stringify(restoredFields[key]);
     })) {
@@ -878,7 +1027,11 @@ window.ZX = window.ZX || {};
       ZX.ui.toast('无法保存恢复结果' + (mismatched.length ? '（' + mismatched.join('、') + '）' : '') + '，回收站仍保留', 'warn');
       return false;
     }
-    var trashRemoved = dropTrashIfUnchanged(trashRaw);
+    var trashRemoved = false;
+    if (readRawStrict(TRASH_KEY) === trashRaw) {
+      if (typeof S.commitTrash === 'function') trashRemoved = await S.commitTrash(null) === true;
+      else trashRemoved = dropTrashIfUnchanged(trashRaw);
+    }
     if (typeof S.resetTimer === 'function') S.resetTimer();
     ZX.api.queueOp({ entity: 'data', entityId: 'all', field: 'restored', value: { at: t.at } });
     ZX.render();
@@ -893,6 +1046,23 @@ window.ZX = window.ZX || {};
       ZX.ui.toast('恢复失败或无法获得本机存储锁，未恢复数据', 'warn');
       return false;
     }
+  }
+
+  /* ---------- 云模型隐私同意 ---------- */
+  async function toggleCloudLlm() {
+    var enabled = !!(ZX.util && typeof ZX.util.privacy === 'function' && ZX.util.privacy().cloudLlm);
+    if (!enabled) {
+      var confirmed = await ZX.ui.confirm({
+        eyebrow: 'PRIVACY / 云模型',
+        title: '启用云模型处理？',
+        text: '开启后，澄清文本、需求画像、最近 6 轮路由上下文与聚合执行近况会发送到部署者配置的模型服务商。业务主数据、执行正文、token 与旧队列不会发送。可随时关闭。',
+        okText: '了解并启用'
+      });
+      if (!confirmed) return;
+    }
+    ZX.util.setCloudLlm(!enabled);
+    ZX.render({ skipOverlaySave: true });
+    ZX.ui.toast(enabled ? '云模型处理已关闭，后续请求不再发送' : '云模型处理已启用');
   }
 
   /* ---------- 字号偏好（F-8.5） ---------- */
@@ -960,10 +1130,11 @@ window.ZX = window.ZX || {};
     DAYS: DAYS, SLOTS: SLOTS, SLOT_H: SLOT_H, DEFAULT_GRID: DEFAULT_GRID, TTL: TTL,
     ensure: ensure, grid: grid, metrics: metrics, summaryHtml: summaryHtml,
     toggle: toggle, bulk: bulk,
+    editGoal: editGoal, editTimezone: editTimezone, focusAvailability: focusAvailability, canRemoveGoal: canRemoveGoal,
     csv: csv, exportCsv: exportCsv,
     exportBackup: exportBackup, downloadBackup: downloadBackup, importBackup: importBackup,
     confirmRemoveGoal: confirmRemoveGoal, confirmWipe: confirmWipe, restoreInfo: restoreInfo, restore: restore,
-    setFont: setFont, init: init
+    setFont: setFont, toggleCloudLlm: toggleCloudLlm, init: init
   };
   ZX.settings = ZX.flows.settings;
 

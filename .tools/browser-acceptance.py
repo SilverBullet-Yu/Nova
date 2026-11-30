@@ -48,7 +48,7 @@ FORBIDDEN_PATHS = {
     "/api/replan/undo",
 }
 REQUIRED = ("M1", "M2", "M3", "M4", "S1", "S2", "S5", "S6", "S8", "PC-VISUAL")
-OPTIONAL = ("optional-7", "optional-6", "optional-concurrency", "optional-a11y", "optional-mobile", "optional-a4", "optional-a7", "optional-a8", "optional-a10")
+OPTIONAL = ("optional-7", "optional-6", "optional-concurrency", "optional-a11y", "optional-mobile", "optional-a4", "optional-memory", "optional-a7", "optional-a8", "optional-a10", "optional-idb-rollback", "optional-idb-revision", "optional-idb-trash")
 
 REPORT = {
     "schema": "nova-browser-acceptance-v2",
@@ -678,6 +678,15 @@ def run_m3(browser, server_origin: str) -> None:
     try:
         context = new_context(browser, server_origin, file_mode=False, gl3d=False)
         page, errors = open_page(context, label, server_origin + "/")
+        test_day = datetime.now().strftime("%Y-%m-%d")
+        page.evaluate("""day => {
+          const RealDate = Date;
+          const fixed = RealDate.parse(day + 'T12:00:00+08:00');
+          window.Date = class extends RealDate {
+            constructor(...args) { super(...(args.length ? args : [fixed])); }
+            static now() { return fixed; }
+          };
+        }""", test_day)
         fixture = page.evaluate("""() => {
           const S = ZX.state, P = window.Rhythm.placementModel, U = ZX.util;
           const today = U.todayKey();
@@ -794,6 +803,9 @@ def run_m3(browser, server_origin: str) -> None:
         page.locator("[data-act='restore-deferred'][data-id='m3-tired']").click()
         page.wait_for_function(
             "() => !ZX.state.tasks.find(task => task.id === 'm3-tired')?.deferred"
+        )
+        page.wait_for_function(
+            "() => document.querySelectorAll('[data-deferred-list]').length === 0 && ZX.state.overlaySaveFailed === false"
         )
         restored = page.evaluate("""([baseline, dates, segments]) => {
           const S = ZX.state, P = window.Rhythm.placementModel;
@@ -1384,13 +1396,13 @@ def run_s8(browser, server_origin: str) -> None:
           return {
             openRecordReturnedUndefined: ZX.flows.exec.openRecord(id) === undefined,
             finishTaskReturnedUndefined: ZX.assistant.finishTask(id, true) === undefined,
-            commitRecordReturnedUndefined: ZX.flows.exec.commitRecord(id, 30, 100, '', 1, 2) === undefined,
+            commitRecordRejected: ZX.flows.exec.commitRecord(id, 30, 100, '', 1, 2) === false,
             dialogCount: document.querySelectorAll('.ovl[role="dialog"]').length
           };
         }""")
         after_guards = business_snapshot(page)
         assert all(guard_calls[key] is True for key in (
-            "openRecordReturnedUndefined", "finishTaskReturnedUndefined", "commitRecordReturnedUndefined"
+            "openRecordReturnedUndefined", "finishTaskReturnedUndefined", "commitRecordRejected"
         )), guard_calls
         assert guard_calls["dialogCount"] == 0, guard_calls
         assert after_guards == before_guards, "skipped task guard path changed business state"
@@ -1611,7 +1623,7 @@ def run_m4(browser, server_origin: str) -> None:
         page, errors = open_page(context, "M4", server_origin + "/")
         original_title = task_title(page)
         quota_title = f"M4 配额失败验证 {datetime.now().strftime('%H%M%S')}"
-        quota = page.evaluate("""title => {
+        quota = page.evaluate("""async title => {
           window.__originalSetItem = Storage.prototype.setItem;
           window.__quotaThrows = 0;
           Storage.prototype.setItem = function(key, value) {
@@ -1623,7 +1635,7 @@ def run_m4(browser, server_origin: str) -> None:
           };
           const task = ZX.state.tasks.find(item => item.id === 't1');
           task.title = title;
-          ZX.render();
+          await ZX.render();
           const raw = localStorage.getItem('zx.overlay');
           return {
             memoryTitle: task.title,
@@ -1641,9 +1653,9 @@ def run_m4(browser, server_origin: str) -> None:
         evidence["quotaFailure"] = quota
         evidence["quotaFailureScreenshot"] = screenshot(page, "m4-quota-warning")
 
-        restored = page.evaluate("""() => {
+        restored = page.evaluate("""async () => {
           Storage.prototype.setItem = window.__originalSetItem;
-          ZX.render();
+          await ZX.render();
           const overlay = JSON.parse(localStorage.getItem('zx.overlay'));
           return {
             quotaThrows: window.__quotaThrows,
@@ -2019,6 +2031,7 @@ def run_optional_a4(browser, server_origin: str) -> None:
             "tasks": [{"s": "数学", "title": "A4 重试任务", "est": 60, "weight": 0.9}],
             "risks": [], "advice": ""
         }))
+        page.evaluate("ZX.util.setCloudLlm(true)")
         page.evaluate("ZX.flows.clarify.start('我要定一个学习目标')")
         page.locator("[data-cl='build']").wait_for(state="visible", timeout=10000)
         page.locator("[data-cl='build']").click()
@@ -2040,6 +2053,71 @@ def run_optional_a4(browser, server_origin: str) -> None:
         assert evidence["retryCommitted"] and not errors
         record(label, "pass", True, evidence)
     except Exception as exc:
+        record(label, "fail", False, evidence, exc)
+    finally:
+        if context:
+            context.close()
+
+
+def run_optional_memory(browser, server_origin: str) -> None:
+    evidence = {}
+    context = None
+    label = "optional-memory"
+    try:
+        context = new_context(browser, server_origin, file_mode=False, gl3d=False)
+        page, errors = open_page(context, label, server_origin + "/")
+        page.evaluate("""async () => {
+          const S = ZX.state;
+          S.tasks = [S.normTask({ id: 'memory-task', title: '记忆测试任务', subject: '数学', est: 60, plannedEst: 60, weight: 0.8 })];
+          S.placementModel = null;
+          S.memory = [];
+          S.goal.type = '考研';
+          S.sessions = [1, 2, 3].map(day => {
+            const start = new Date();
+            start.setDate(start.getDate() - day);
+            start.setHours(9, 0, 0, 0);
+            return { id: 'memory-s' + day, taskId: 'memory-task', startAt: start.getTime(),
+              endAt: start.getTime() + 90 * 60000, minutes: 90, completion: 100, feel: '疲惫' };
+          });
+          await ZX.render();
+        }""")
+        page.locator("#rail button[data-tab='me']").click()
+        page.locator("[data-memory-act='analyze']").click()
+        page.wait_for_function("ZX.state.memory.length === 3", timeout=10000)
+        page.wait_for_function("document.querySelectorAll(\"[data-memory-act='accept']\").length === 3", timeout=10000)
+        evidence["candidateCount"] = page.evaluate("ZX.state.memory.length")
+        evidence["candidateText"] = page.locator("#view").inner_text()
+        assert "待确认" in evidence["candidateText"] and "证据" in evidence["candidateText"]
+        assert page.evaluate("ZX.flows.memory.forPrompt().length") == 0
+
+        first_id = page.evaluate("ZX.state.memory[0].id")
+        page.locator(f"[data-memory-act='accept'][data-memory-id='{first_id}']").click()
+        page.wait_for_function("ZX.flows.memory.forPrompt().length === 1")
+        page.locator(f"[data-memory-act='edit'][data-memory-id='{first_id}']").click()
+        page.locator("#memoryContent").fill("用户纠正后的记忆")
+        page.locator("[data-memory-edit-save]").click()
+        page.locator(".ovl[role='dialog']").wait_for(state="hidden", timeout=10000)
+        page.wait_for_function("id => ZX.state.memory.find(item => item.id === id)?.content === '用户纠正后的记忆'", arg=first_id)
+        evidence["acceptedBeforeReload"] = page.evaluate("id => ZX.state.memory.find(item => item.id === id)", first_id)
+
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_function("window.ZX && ZX.state && ZX.flows.memory", timeout=20000)
+        page.locator("#rail button[data-tab='me']").click()
+        page.wait_for_function("id => ZX.state.memory.find(item => item.id === id)?.status === 'accepted'", arg=first_id)
+        evidence["persistedContent"] = page.evaluate("id => ZX.state.memory.find(item => item.id === id)?.content", first_id)
+        assert evidence["persistedContent"] == "用户纠正后的记忆"
+        page.locator(f"[data-memory-act='delete'][data-memory-id='{first_id}']").click()
+        page.wait_for_function("id => !ZX.state.memory.some(item => item.id === id)", arg=first_id)
+        assert page.evaluate("ZX.flows.memory.forPrompt().length") == 0
+        evidence["deleted"] = True
+        evidence["pageErrors"] = errors
+        evidence["forbiddenApiRequests"] = forbidden_requests([label])
+        assert not errors and not evidence["forbiddenApiRequests"]
+        record(label, "pass", True, evidence)
+    except Exception as exc:
+        evidence["pageErrors"] = locals().get("errors", [])
+        evidence["forbiddenApiRequests"] = forbidden_requests([label])
+        failure_screenshot(locals().get("page"), label, evidence)
         record(label, "fail", False, evidence, exc)
     finally:
         if context:
@@ -2170,6 +2248,9 @@ def run_optional_a8(browser, server_origin: str) -> None:
           "pageErrors": first_errors + second_errors
         }
         assert stored_title in ("同时写 A", "同时写 B"), evidence["simultaneousSave"]
+        assert evidence["simultaneousSave"]["atomicProtectionHeld"], evidence["simultaneousSave"]
+        assert not evidence["simultaneousSave"]["lostUpdateObserved"], evidence["simultaneousSave"]
+        assert evidence["simultaneousSave"]["loserConflict"], evidence["simultaneousSave"]
         assert not first_errors and not second_errors
         context.close()
         context = None
@@ -2247,15 +2328,9 @@ def run_optional_concurrency(browser, server_origin: str) -> None:
     try:
         context = new_context(browser, server_origin, file_mode=False, gl3d=False)
         first, first_errors = open_page(context, label + "-a", server_origin + "/")
-        second = context.new_page()
-        second_errors = []
-        second.on("pageerror", lambda error: second_errors.append(str(error)))
-        second.goto(server_origin + "/", wait_until="domcontentloaded")
-        second.wait_for_function("() => !!window.ZX?.state?.saveOverlay", timeout=15000)
-
         first.evaluate("""() => {
           const S = ZX.state;
-          S.tasks = [S.normTask({ id: 'concurrency-task', title: '标签页 A 已保存', subject: '数学', est: 60, weight: 0.8 })];
+          S.tasks = [S.normTask({ id: 'concurrency-task', title: '标签页 A 基线', subject: '数学', est: 60, weight: 0.8 })];
           S.placementModel = null;
           S.dayAssign = {};
           S.locks = {};
@@ -2264,13 +2339,22 @@ def run_optional_concurrency(browser, server_origin: str) -> None:
           S.replanned = false;
           ZX.render();
         }""")
-        first.wait_for_function("() => JSON.parse(localStorage.getItem('zx.overlay')).tasks[0].title === '标签页 A 已保存'")
+        first.wait_for_function("() => JSON.parse(localStorage.getItem('zx.overlay')).tasks[0].title === '标签页 A 基线'")
+        baseline_revision = first.evaluate("JSON.parse(localStorage.getItem('zx.overlay')).revision")
+
+        second = context.new_page()
+        second_errors = []
+        second.on("pageerror", lambda error: second_errors.append(str(error)))
+        second.goto(server_origin + "/", wait_until="domcontentloaded")
+        second.wait_for_function("() => !!window.ZX?.state?.saveOverlay", timeout=15000)
+        second.evaluate("() => { ZX.state.tasks[0].title = '标签页 B 未保存修改'; }")
+        first.evaluate("() => { ZX.state.tasks[0].title = '标签页 A 第二次保存'; ZX.render(); }")
+        first.wait_for_function("revision => JSON.parse(localStorage.getItem('zx.overlay')).revision > revision", arg=baseline_revision)
         second.wait_for_function("() => ZX.state.overlayConflict === true", timeout=10000)
 
-        stale = second.evaluate("""() => {
-          ZX.state.tasks[0].title = '标签页 B 未保存修改';
-          const saved = ZX.state.saveOverlay();
-          const dropped = ZX.state.dropOverlay();
+        stale = second.evaluate("""async () => {
+          const saved = await ZX.state.saveOverlay();
+          const dropped = await ZX.state.dropOverlay();
           return {
             saved, dropped, localTitle: ZX.state.tasks[0].title,
             conflict: ZX.state.overlayConflict,
@@ -2284,7 +2368,7 @@ def run_optional_concurrency(browser, server_origin: str) -> None:
         }""")
         assert stale["saved"] is False and stale["dropped"] is False, stale
         assert stale["conflict"] is True and stale["saveFailed"] is True, stale
-        assert persisted["title"] == "标签页 A 已保存", persisted
+        assert persisted["title"] == "标签页 A 第二次保存", persisted
         assert "另一标签页" in stale["warning"], stale
         evidence["stalePage"] = stale
         evidence["persistedAfterRejectedSaveAndDelete"] = persisted
@@ -2297,18 +2381,18 @@ def run_optional_concurrency(browser, server_origin: str) -> None:
           conflict: ZX.state.overlayConflict,
           saveFailed: ZX.state.overlaySaveFailed
         })""")
-        assert recovered["title"] == "标签页 A 已保存" and recovered["conflict"] is False, recovered
+        assert recovered["title"] == "标签页 A 第二次保存" and recovered["conflict"] is False, recovered
         evidence["afterReload"] = recovered
 
         backup_text = first.evaluate("() => JSON.stringify(ZX.settings.exportBackup())")
-        external_raw = first.evaluate("""() => {
+        external_raw = first.evaluate("""async () => {
           ZX.state.tasks[0].title = '导入期间另一页写入';
-          ZX.render();
+          await ZX.render();
           return localStorage.getItem('zx.overlay');
         }""")
-        baseline_raw = first.evaluate("""() => {
-          ZX.state.tasks[0].title = '标签页 A 已保存';
-          ZX.render();
+        baseline_raw = first.evaluate("""async () => {
+          ZX.state.tasks[0].title = '标签页 A 第二次保存';
+          await ZX.render();
           return localStorage.getItem('zx.overlay');
         }""")
         external = json.loads(external_raw)
@@ -2332,7 +2416,8 @@ def run_optional_concurrency(browser, server_origin: str) -> None:
             ok,
             memoryTitle: ZX.state.tasks[0].title,
             storedTitle: JSON.parse(localStorage.getItem('zx.overlay')).tasks[0].title,
-            trash: localStorage.getItem('zx.trash')
+            trash: localStorage.getItem('zx.trash'),
+            reloadCalls
           };
         }""", [backup_text, external_raw])
         assert failed_import["ok"] is False, failed_import
@@ -2371,8 +2456,8 @@ def run_optional_concurrency(browser, server_origin: str) -> None:
           ZX.ui.toast = message => { window.__restoreNotices.push(message); return nativeToast(message); };
           const nativeSave = ZX.state.saveOverlay;
           let injected = false;
-          ZX.state.saveOverlay = function () {
-            const saved = nativeSave();
+          ZX.state.saveOverlay = function (...args) {
+            const saved = nativeSave(...args);
             if (!injected) {
               injected = true;
               localStorage.setItem('zx.trash', external);
@@ -2693,6 +2778,139 @@ def run_pc_visual(browser, server_origin: str) -> None:
             context.close()
 
 
+def run_optional_idb_rollback(browser, server_origin: str) -> None:
+    evidence = {}
+    context = None
+    label = "optional-idb-rollback"
+    try:
+        context = new_context(browser, server_origin, file_mode=False, gl3d=False)
+        page, errors = open_page(context, label, server_origin + "/")
+        page.evaluate("""async () => {
+          ZX.state.tasks[0].title = 'IDB-BASELINE';
+          await ZX.state.saveOverlay();
+        }""")
+        page.wait_for_function("JSON.parse(localStorage.getItem('zx.overlay')).tasks[0].title === 'IDB-BASELINE'")
+        page.evaluate("""() => {
+          const original = window.localStorage.setItem.bind(window.localStorage);
+          window.__idbRollbackFailOnce = true;
+          Object.defineProperty(window.localStorage, 'setItem', { configurable: true, value: function(key, value) {
+            if (key === 'zx.overlay' && window.__idbRollbackFailOnce) {
+              window.__idbRollbackFailOnce = false;
+              throw new DOMException('synthetic quota', 'QuotaExceededError');
+            }
+            return original(key, value);
+          }});
+        }""")
+        outcome = page.evaluate("""async () => {
+          try {
+            await ZX.state.transact(() => { ZX.state.tasks[0].title = 'IDB-REJECTED'; });
+            return 'resolved';
+          } catch (error) {
+            return 'rejected';
+          }
+        }""")
+        local_after = page.evaluate("JSON.parse(localStorage.getItem('zx.overlay')).tasks[0].title")
+        idb_after = page.evaluate("async () => { const record = await ZX.localOverlayStore.read(window); return JSON.parse(record.overlay).tasks[0].title; }")
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_function("window.ZX && ZX.state && ZX.state.bootOverlayLoaded", timeout=20000)
+        reloaded = page.evaluate("ZX.state.tasks[0].title")
+        evidence.update({
+            "transaction": outcome,
+            "localStorageAfterRollback": local_after,
+            "indexedDBAfterRollback": idb_after,
+            "afterReload": reloaded,
+            "pageErrors": errors,
+            "forbiddenApiRequests": forbidden_requests([label])
+        })
+        assert outcome == "rejected", evidence
+        assert local_after == "IDB-BASELINE", evidence
+        assert idb_after == "IDB-BASELINE", evidence
+        assert reloaded == "IDB-BASELINE", evidence
+        assert not errors and not evidence["forbiddenApiRequests"]
+        record(label, "pass", True, evidence)
+    except Exception as exc:
+        evidence["pageErrors"] = locals().get("errors", [])
+        evidence["forbiddenApiRequests"] = forbidden_requests([label])
+        record(label, "fail", False, evidence, exc)
+    finally:
+        if context:
+            context.close()
+
+
+def run_optional_idb_revision(browser, server_origin: str) -> None:
+    evidence = {}
+    context = None
+    label = "optional-idb-revision"
+    try:
+        seed_context = new_context(browser, server_origin, file_mode=False, gl3d=False)
+        seed_page, seed_errors = open_page(seed_context, label + "-seed", server_origin + "/")
+        raw = json.loads(seed_page.evaluate("localStorage.getItem('zx.overlay')"))
+        raw["revision"] = 10
+        seed_context.close()
+        context = new_context(browser, server_origin, file_mode=False, gl3d=False)
+        context.add_init_script("localStorage.setItem('zx.overlay', " + json.dumps(json.dumps(raw, ensure_ascii=False)) + ");")
+        page, errors = open_page(context, label, server_origin + "/")
+        before = page.evaluate("ZX.state.overlayRevision")
+        page.evaluate("async () => { await ZX.state.transact(() => { ZX.state.tasks[0].title = 'IDB-REVISION-11'; }); }")
+        after = page.evaluate("ZX.state.overlayRevision")
+        stored = page.evaluate("JSON.parse(localStorage.getItem('zx.overlay')).revision")
+        evidence.update({
+            "before": before,
+            "after": after,
+            "stored": stored,
+            "pageErrors": errors + seed_errors,
+            "forbiddenApiRequests": forbidden_requests([label, label + "-seed"])
+        })
+        assert before == 10, evidence
+        assert after == 11 and stored == 11, evidence
+        assert not errors and not seed_errors and not evidence["forbiddenApiRequests"]
+        record(label, "pass", True, evidence)
+    except Exception as exc:
+        evidence["pageErrors"] = locals().get("errors", [])
+        evidence["forbiddenApiRequests"] = forbidden_requests([label, label + "-seed"])
+        record(label, "fail", False, evidence, exc)
+    finally:
+        if context:
+            context.close()
+
+
+def run_optional_idb_trash(browser, server_origin: str) -> None:
+    evidence = {}
+    context = None
+    label = "optional-idb-trash"
+    try:
+        context = new_context(browser, server_origin, file_mode=False, gl3d=False)
+        page, errors = open_page(context, label, server_origin + "/")
+        result = page.evaluate("""async () => {
+          const oldTrash = JSON.stringify({ at: Date.now() - 8 * 86400000, snapshot: ZX.state.exportSnapshot() });
+          await ZX.state.commitTrash(oldTrash);
+          const info = ZX.settings.restoreInfo();
+          await ZX.state.flushOverlayWrites();
+          const localTrash = localStorage.getItem('zx.trash');
+          const record = await ZX.localOverlayStore.read(window);
+          return { info, localTrashCleared: localTrash === null, idbTrash: record.trash };
+        }""")
+        evidence.update({
+            "restoreInfo": result["info"],
+            "localTrashCleared": result["localTrashCleared"],
+            "idbTrashRetained": result["idbTrash"] is not None,
+            "pageErrors": errors,
+            "forbiddenApiRequests": forbidden_requests([label])
+        })
+        assert result["info"] is None, evidence
+        assert result["localTrashCleared"], evidence
+        assert result["idbTrash"] is None, evidence
+        assert not errors and not evidence["forbiddenApiRequests"]
+        record(label, "pass", True, evidence)
+    except Exception as exc:
+        evidence["pageErrors"] = locals().get("errors", [])
+        evidence["forbiddenApiRequests"] = forbidden_requests([label])
+        record(label, "fail", False, evidence, exc)
+    finally:
+        if context:
+            context.close()
+
+
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -2733,9 +2951,13 @@ def main() -> int:
         run_optional_a11y(browser, server_origin)
         run_optional_mobile(browser, server_origin)
         run_optional_a4(browser, server_origin)
+        run_optional_memory(browser, server_origin)
         run_optional_a7(browser, server_origin)
         run_optional_a8(browser, server_origin)
         run_optional_a10(browser, server_origin)
+        run_optional_idb_rollback(browser, server_origin)
+        run_optional_idb_revision(browser, server_origin)
+        run_optional_idb_trash(browser, server_origin)
         run_pc_visual(browser, server_origin)
     except Exception as exc:
         REPORT["fatalError"] = error_text(exc)

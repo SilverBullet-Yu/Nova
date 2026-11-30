@@ -558,10 +558,12 @@ window.ZX = window.ZX || {};
   }
 
   function traceSchedule(status, planVersion) {
-    U.appendTrace('zx.scheduleTrace', {
+    var event = {
       id: 'schedule-' + U.randHex(), tool: 'schedule', at: Date.now(), planVersion: planVersion,
       rulesVersion: 'nova-schedule-p0-1', status: status
-    });
+    };
+    U.appendTrace('zx.scheduleTrace', event);
+    if (typeof U.agentTrace === 'function') U.agentTrace(event);
   }
 
   var scheduleRequest = 0;
@@ -638,7 +640,7 @@ window.ZX = window.ZX || {};
     });
   }
 
-  function applyScheduled(res, all, stamp, d, slots) {
+  async function applyScheduled(res, all, stamp, d, slots) {
     var S = ZX.state;
     var name = String(d.name || '').trim();
     var P = placementModel();
@@ -713,7 +715,7 @@ window.ZX = window.ZX || {};
       return Object.assign({}, task, { abandoned: true });
     });
     var patch = {
-      goal: Object.assign({}, S.goal, { name: name, deadline: d.deadline, weeks: d.weeks, source: 'user' }),
+      goal: Object.assign({}, S.goal, { type: d.type, name: name, deadline: d.deadline, weeks: d.weeks, source: 'user' }),
       feas: { weeklyH: d.weeklyH, weeks: d.weeks, discount: DISCOUNT, demand: d.demand },
       week: week, weekShift: U.clone(week), placementModel: model, tasks: tasks,
       buffer: { time: bufferTime, free: !todaySummary || todaySummary.bufferUsedMin === 0 },
@@ -732,7 +734,7 @@ window.ZX = window.ZX || {};
         if (ZX.settings && typeof ZX.settings.exportBackup === 'function' &&
             typeof S.exportSnapshot === 'function' && typeof S.getInstallId === 'function') ZX.settings.exportBackup();
       };
-      if (typeof S.transact === 'function') S.transact(commit);
+      if (typeof S.transact === 'function') await S.transact(commit);
       else commit();
     } catch (e) {
       traceSchedule('failed', S.currentPlanVersion ? S.currentPlanVersion() : null);

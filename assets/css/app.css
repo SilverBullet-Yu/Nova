@@ -2224,18 +2224,18 @@ body::after{
 .brow .n,.r-big .v,.kv b{color:var(--txt2);}
 
 .btn{
-  background:rgba(255,255,255,.07);
-  color:var(--txt2);
-  border:1px solid var(--line);
-  border-radius:9px;
-  box-shadow:0 1px 0 rgba(255,255,255,.06) inset;
+  background:linear-gradient(145deg,var(--home-color-16),var(--home-color-40));
+  color:var(--home-color-41);
+  border:1px solid var(--home-color-16);
+  border-radius:999px;
+  box-shadow:5px 7px 11px var(--home-color-42),-5px -5px 11px var(--home-color-16),inset 3px 3px 5px var(--home-color-16),inset -3px -4px 7px var(--home-color-24);
 }
-.btn:hover{color:var(--txt);background:rgba(143,227,207,.10);}
-.btn.pri{background:var(--ac);color:var(--ac-ink);border-color:transparent;box-shadow:0 10px 24px -14px rgba(143,227,207,.84),0 1px 0 rgba(255,255,255,.42) inset;}
+.btn:hover{color:var(--home-color-8);background:linear-gradient(145deg,var(--home-color-35),var(--home-color-40));}
+.btn.pri{background:var(--ac);color:var(--ac-ink);border-color:transparent;box-shadow:inset -4px -4px 9px var(--ac-a26),inset 4px 4px 9px var(--home-color-16),0 4px 10px var(--ac-a26);}
 .btn.pri:hover{background:var(--ac-deep);color:var(--ac-ink);}
-.btn.ghost{background:transparent;border-color:transparent;color:var(--txt3);}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--txt3);box-shadow:none;}
 .btn.ghost:hover{background:var(--wash-hover);color:var(--txt);}
-.btn.danger{color:var(--bad-fg);background:color-mix(in srgb,var(--bad) 12%,transparent);border-color:color-mix(in srgb,var(--bad) 26%,transparent);}
+.btn.danger{color:var(--bad-fg);background:var(--bad-a12);border-color:var(--bad-a20);box-shadow:5px 7px 11px var(--bad-a20),-5px -5px 11px var(--home-color-16),inset 3px 3px 5px var(--home-color-16),inset -3px -4px 7px var(--home-color-24);}
 
 .chip{
   color:var(--txt2);
@@ -2330,7 +2330,7 @@ html.gl-on .tnav button{display:flex;}
 
 /* 首页 A + Clay：仅对话页使用真实 DOM，其他页保留原 GL/CSS3D。 */
 .home-today,.home-intro{display:none}
-html[data-tab="chat"]{color-scheme:light;--bg:var(--home-color-1);--panel:var(--home-color-2);--panel2:var(--home-color-3);--txt:var(--home-color-4);--txt2:var(--home-color-5);--txt3:var(--home-color-6);--ac:var(--home-color-7);--ac-ink:var(--home-color-8);--ac-deep:var(--home-color-9);--line:rgba(76,115,119,.2);--line2:rgba(76,115,119,.3);--r:18px;--r-lg:26px}
+html[data-tab="chat"]{color-scheme:light;--bg:var(--home-color-1);--panel:var(--home-color-2);--panel2:var(--home-color-3);--txt:var(--home-color-4);--txt2:var(--home-color-5);--txt3:var(--home-color-6);--ac:var(--home-color-7);--ac-ink:var(--home-color-8);--ac-deep:var(--home-color-9);--line:rgba(76,115,119,.2);--line2:rgba(76,115,119,.3);--shadow-card:8px 10px 20px var(--home-color-32),-5px -5px 14px var(--home-color-16),inset 3px 3px 7px var(--home-color-16);--r:18px;--r-lg:26px}
 html[data-tab="chat"] body{padding:28px;background:radial-gradient(ellipse at 18% 6%,var(--home-color-10),var(--home-color-11) 46%,var(--home-color-12));color:var(--txt)}
 html[data-tab="chat"] body::before,html[data-tab="chat"] body::after{display:none}
 html[data-tab="chat"] #gl,html[data-tab="chat"] #css3d{display:none}
@@ -2409,9 +2409,13 @@ html:not([data-tab="chat"]) :is(.ecard,.ttable,.feas,.kpis,.report,.panel,.chart
 html:not([data-tab="chat"]) :is(.ecard-h,.panel-h,.report-h,.tt-head,.feas-r){background:var(--home-color-3);border-color:var(--line);color:var(--txt)}
 html:not([data-tab="chat"]) :is(.ecard-h b,.report-h b,.panel-h,.tt-line h3,.kpi b,.acard b,.kv b,.r-big b,.erow .v,.buffer .bf-t b,.brow .n){color:var(--txt)}
 html:not([data-tab="chat"]) :is(.tt-h,.marker,.marker b,.r-big .v){color:var(--ac)}
-html:not([data-tab="chat"]) .btn{background:var(--home-color-40);border:1px solid var(--home-color-16);color:var(--home-color-41);border-radius:16px;box-shadow:none}
-html:not([data-tab="chat"]) .btn:hover{background:var(--home-color-35);color:var(--home-color-8)}
-html:not([data-tab="chat"]) .btn.danger{color:var(--bad);border-color:var(--bad-a20)}
+html:not([data-tab="chat"]) .btn{background:linear-gradient(145deg,var(--home-color-16),var(--home-color-40));border:1px solid var(--home-color-16);color:var(--home-color-41);border-radius:999px;box-shadow:5px 7px 11px var(--home-color-42),-5px -5px 11px var(--home-color-16),inset 3px 3px 5px var(--home-color-16),inset -3px -4px 7px var(--home-color-24)}
+html:not([data-tab="chat"]) .btn:hover{background:linear-gradient(145deg,var(--home-color-35),var(--home-color-40));color:var(--home-color-8)}
+html:not([data-tab="chat"]) .btn.pri{background:var(--ac);color:var(--ac-ink);border-color:transparent;box-shadow:inset -4px -4px 9px var(--ac-a26),inset 4px 4px 9px var(--home-color-16),0 4px 10px var(--ac-a26)}
+html:not([data-tab="chat"]) .btn.pri:hover{background:var(--ac-deep);color:var(--ac-ink)}
+html:not([data-tab="chat"]) .btn.ghost{background:transparent;border-color:transparent;color:var(--txt3);box-shadow:none}
+html:not([data-tab="chat"]) .btn.ghost:hover{background:var(--wash-hover);color:var(--txt)}
+html:not([data-tab="chat"]) .btn.danger{color:var(--bad);background:var(--bad-a12);border-color:var(--bad-a20);box-shadow:5px 7px 11px var(--bad-a20),-5px -5px 11px var(--home-color-16),inset 3px 3px 5px var(--home-color-16),inset -3px -4px 7px var(--home-color-24)}
 html:not([data-tab="chat"]) :is(button,input):focus-visible{outline:3px solid var(--home-color-66);outline-offset:3px}
 .workbench-aside{display:none}
 html:not([data-tab="chat"]) .workbench-aside{display:block;min-width:0;overflow:auto;padding:48px 30px;background:linear-gradient(150deg,var(--home-color-52),var(--home-color-53));box-shadow:inset 5px 0 15px var(--home-color-54)}

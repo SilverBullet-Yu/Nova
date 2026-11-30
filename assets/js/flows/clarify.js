@@ -27,6 +27,13 @@ window.ZX = window.ZX || {};
     return ZX.assistant && typeof ZX.assistant.typing === 'function' ? ZX.assistant.typing() : null;
   }
 
+  function traceFlow(requestId, tool, stage, status, extra) {
+    if (typeof U.agentTrace !== 'function') return;
+    var event = { requestId: requestId, tool: tool, stage: stage, status: status, at: Date.now(),
+      planVersion: ZX.state && ZX.state.currentPlanVersion ? ZX.state.currentPlanVersion() : null, source: 'local' };
+    U.agentTrace(Object.assign(event, extra || {}));
+  }
+
   /* 与 goal.js 同一产品口径：折扣、门槛、校准目标、单项时长边界 */
   var DISCOUNT = 0.85;
   var GATE = 0.7;
@@ -99,18 +106,22 @@ window.ZX = window.ZX || {};
     var t = typing();
     var turn = history.length;          /* 轮次角标 */
     var my = session;
-    ZX.api.llmClarify({ messages: history, profile: profile }).then(function (r) {
+    var requestId = typeof U.traceId === 'function' ? U.traceId('clarify') : null;
+    traceFlow(requestId, 'clarify', 'turn', 'started');
+    ZX.api.llmClarify({ messages: history, profile: profile }, requestId).then(function (r) {
       if (t) t.remove();
-      if (my !== session || phase === 'idle') return;   /* 迟到响应：会话已更换 */
+      if (my !== session || phase === 'idle') { traceFlow(requestId, 'clarify', 'turn', 'stale'); return; }
       busy = false;
+      traceFlow(requestId, 'clarify', 'turn', 'completed');
       profile = r.profile;
       history.push({ role: 'assistant', content: r.reply });
       say('<p>' + U.esc(r.reply).replace(/\n/g, '<br>') + '</p>', '智能澄清 · 第 ' + turn + ' 轮');
       if (r.done) { phase = 'confirm'; renderConfirm(); }
     }, function (e) {
       if (t) t.remove();
-      if (my !== session || phase === 'idle') return;
+      if (my !== session || phase === 'idle') { traceFlow(requestId, 'clarify', 'turn', 'stale', { errorCode: e && e.code }); return; }
       busy = false;
+      traceFlow(requestId, 'clarify', 'turn', 'failed', { errorCode: e && e.code });
       degrade(e);
     });
   }
@@ -118,11 +129,14 @@ window.ZX = window.ZX || {};
   /* ---------- 降级链：LLM 不可用 → 表单流程零损失接管 ---------- */
   function degrade(e) {
     var code = e && e.code ? e.code : '';
-    var why = code === 'E5010'
-      ? '智能澄清需要服务端配置 LLM（LLM_BASE_URL / LLM_API_KEY / LLM_MODEL），当前未启用。'
-      : (ZX.api && ZX.api.isOnline && !ZX.api.isOnline())
-        ? '现在离线，智能澄清需要服务端在线。'
-        : '智能澄清这会儿没有接通（' + (code || '网络异常') + '）。';
+    var consentBlocked = code === 'LLM_CONSENT_REQUIRED';
+    var why = consentBlocked
+      ? '云模型处理当前关闭。你可以先用四步表单定目标，或到「我的 → 数据与隐私」主动开启。'
+      : code === 'E5010'
+        ? '智能澄清需要服务端配置 LLM（LLM_BASE_URL / LLM_API_KEY / LLM_MODEL），当前未启用。'
+        : (ZX.api && ZX.api.isOnline && !ZX.api.isOnline())
+          ? '现在离线，智能澄清需要服务端在线。'
+          : '智能澄清这会儿没有接通（' + (code || '网络异常') + '）。';
     endSession();
     if (code === 'E5010') llmDown = true;
     say('<p>' + why + '先用四步表单定目标，设定、可行性、拆解、生效一步不少。</p>' +
@@ -176,8 +190,8 @@ window.ZX = window.ZX || {};
 
   /* ---------- 拆解建议（LLM 分析 → 建议卡） ---------- */
 
-  /* 近况参考快照：只传聚合数值与产品固定枚举键（归因类型），
-     不含任务标题、正文或科目名；服务端截 1200 字符进提示词，仅供调整节奏与风险。 */
+  /* 近况参考快照：传聚合数值、固定归因枚举与用户已采纳记忆；
+     不含任务标题、执行正文或科目名，服务端截 1200 字符进提示词，仅供调整节奏与风险。 */
   function historySnapshot() {
     var S = ZX.state || {};
     var sessions = Array.isArray(S.sessions) ? S.sessions : [];
@@ -210,6 +224,10 @@ window.ZX = window.ZX || {};
       consecutiveZeroDays: U.num(S.consecutiveZeroDays, 0)
     };
     if (Object.keys(attr).length) out.attribution = attr;
+    if (ZX.flows && ZX.flows.memory && typeof ZX.flows.memory.forPrompt === 'function') {
+      var memories = ZX.flows.memory.forPrompt({ goalType: profile && profile.goalType ? profile.goalType : '' });
+      if (memories.length) out.memories = memories;
+    }
     return out;
   }
 
@@ -218,10 +236,14 @@ window.ZX = window.ZX || {};
     busy = true;
     var t = typing();
     var my = session;
-    ZX.api.llmAnalyze({ profile: profile, history: historySnapshot() }).then(function (r) {
+    var requestId = typeof U.traceId === 'function' ? U.traceId('analyze') : null;
+    var snapshot = historySnapshot();
+    traceFlow(requestId, 'profile.analyze', 'request', 'started');
+    ZX.api.llmAnalyze({ profile: profile, history: snapshot }, requestId).then(function (r) {
       if (t) t.remove();
-      if (my !== session || phase === 'idle') return;
+      if (my !== session || phase === 'idle') { traceFlow(requestId, 'profile.analyze', 'request', 'stale'); return; }
       busy = false;
+      traceFlow(requestId, 'profile.analyze', 'request', 'completed');
       /* 边界夹紧：服务端已归一，这里对齐引擎口径再兜一层 */
       sug = {
         summary: r.summary,
@@ -239,14 +261,24 @@ window.ZX = window.ZX || {};
           };
         }),
         risks: (r.risks || []).slice(0, 3),
-        advice: r.advice || ''
+        advice: r.advice || '',
+        meta: {
+          draftId: 'clarify-' + session + '-' + revision,
+          inputSource: '用户确认画像',
+          suggestionSource: 'LLM 建议',
+          engineVersion: 'planner-1.0.0',
+          rulesVersion: 'nova-schedule-p0-1',
+          basePlanVersion: ZX.state && ZX.state.currentPlanVersion ? ZX.state.currentPlanVersion() : null,
+          usedMemories: Array.isArray(snapshot.memories) ? snapshot.memories : []
+        }
       };
       phase = 'calib';
       renderSuggestion();
     }, function (e) {
       if (t) t.remove();
-      if (my !== session || phase === 'idle') return;
+      if (my !== session || phase === 'idle') { traceFlow(requestId, 'profile.analyze', 'request', 'stale', { errorCode: e && e.code }); return; }
       busy = false;
+      traceFlow(requestId, 'profile.analyze', 'request', 'failed', { errorCode: e && e.code });
       degrade(e);
     });
   }
@@ -259,21 +291,51 @@ window.ZX = window.ZX || {};
     }).join('');
   }
 
+  function draftMeta() {
+    if (!sug.meta) sug.meta = {};
+    if (!sug.meta.inputSource) sug.meta.inputSource = '用户确认画像';
+    if (!sug.meta.suggestionSource) sug.meta.suggestionSource = 'LLM 建议';
+    if (!sug.meta.engineVersion) sug.meta.engineVersion = 'planner-1.0.0';
+    if (!sug.meta.rulesVersion) sug.meta.rulesVersion = 'nova-schedule-p0-1';
+    if (!sug.meta.draftId) sug.meta.draftId = 'clarify-' + session + '-' + revision;
+    if (!Object.prototype.hasOwnProperty.call(sug.meta, 'basePlanVersion')) {
+      sug.meta.basePlanVersion = ZX.state && ZX.state.currentPlanVersion ? ZX.state.currentPlanVersion() : null;
+    }
+    return sug.meta;
+  }
+
   function renderSuggestion() {
     var f = feasOf(sug.weeklyH, sug.weeks, sug.demand);
     if (f.R < GATE) { renderCalibration(f); return; }
     beginCard(['apply', 'edit']);
+    var meta = draftMeta();
+    meta.draftId = 'clarify-' + session + '-' + revision;
+    meta.basePlanVersion = ZX.state && ZX.state.currentPlanVersion ? ZX.state.currentPlanVersion() : null;
+    cardPlanVersion = meta.basePlanVersion;
     var ok = f.R >= TARGET_R;
     var riskHtml = sug.risks.length
       ? '<div class="erow"><span class="k">风险</span><span class="why" style="flex:1;color:var(--txt2)">' + U.esc(sug.risks.join('；')) + '</span></div>' : '';
+    var memoryHtml = sug.meta.usedMemories && sug.meta.usedMemories.length
+      ? '<div class="erow"><span class="k">参考记忆</span><span class="why" style="flex:1;color:var(--txt2)">' +
+        sug.meta.usedMemories.map(function (memory) { return U.esc(memory.content); }).join('；') + '</span><span class="v">已采纳</span></div>'
+      : '';
     say('<p>' + (sug.summary ? U.esc(sug.summary) : '拆解建议出来了') +
       '。先给可行性和拆解，确认后由引擎排入你的可用时段。</p>' +
       '<div class="ecard"><div class="ecard-h"><b>计划建议</b><span class="tag ' + (f.R >= TARGET_R ? 'ok' : 'warn') + '">' +
         f.verdict + ' · R ' + f.R.toFixed(2) + '</span></div>' +
       '<div class="ecard-b">' + suggestRows() +
+        '<div class="erow"><span class="k">输入摘要</span><span class="why" style="flex:1;color:var(--txt2)">' +
+          U.esc(profile.goalName || '') + ' · 截止 ' + U.esc(profile.deadline || '') + ' · 每周 ' + U.num(profile.weeklyH, 0) + ' h</span>' +
+          '<span class="v">用户确认</span></div>' +
+        '<div class="erow"><span class="k">模型建议</span><span class="why" style="flex:1;color:var(--txt3)">' +
+          sug.tasks.length + ' 个计划项 · 只提供拆解与风险，不产出排程块</span><span class="v">LLM</span></div>' + memoryHtml +
         '<div class="erow"><span class="k">可行性</span><span class="why" style="flex:1;color:var(--txt3)">每周 ' + sug.weeklyH +
         ' h × ' + sug.weeks + ' 周 × ' + DISCOUNT + ' 折算，需求 ' + sug.demand + ' h</span>' +
-        '<span class="v ' + (ok ? 'ac' : 'warn') + '">' + f.R.toFixed(2) + '</span></div>' + riskHtml +
+        '<span class="v ' + (ok ? 'ac' : 'warn') + '">' + f.R.toFixed(2) + '</span></div>' +
+        '<div class="erow"><span class="k">系统计算</span><span class="why" style="flex:1;color:var(--txt3)">引擎 ' +
+          U.esc(sug.meta.engineVersion) + ' · 规则 ' + U.esc(sug.meta.rulesVersion) + '</span><span class="v">确定性</span></div>' +
+        '<div class="erow"><span class="k">草案</span><span class="why" style="flex:1;color:var(--txt3)">' +
+          U.esc(sug.meta.draftId) + ' · 基准计划 ' + U.esc(sug.meta.basePlanVersion || '未建立') + '</span><span class="v warn">待确认</span></div>' + riskHtml +
         (sug.advice ? '<div class="erow"><span class="k">建议</span><span class="why" style="flex:1;color:var(--txt2)">' + U.esc(sug.advice) + '</span></div>' : '') +
       '</div>' +
       '<div class="ecard-f">' +
@@ -369,6 +431,7 @@ window.ZX = window.ZX || {};
     }
     var S = ZX.state;
     if (!S || typeof ZX.flows.goal.apply !== 'function') return;
+    var meta = draftMeta();
     S.goalDraft = {
       type: profile.goalType || '其他',
       name: profile.goalName,
@@ -378,7 +441,9 @@ window.ZX = window.ZX || {};
       base: profile.level || '一轮',
       demand: sug.demand,
       discount: DISCOUNT,
-      source: 'clarify'
+      source: 'clarify',
+      draftId: meta.draftId,
+      provenance: Object.assign({}, meta)
     };
     S.planDraft = sug.tasks.map(function (x) {
       return { id: x.id, s: x.s, title: x.title, est: x.est, weight: x.weight, order: x.order };
@@ -388,26 +453,42 @@ window.ZX = window.ZX || {};
     busy = true;
     currentCard = null;
     say('<p>好，按这份建议提交引擎排程。可用时段来自「我的」页 7×4 设置，弹性位照常保留。</p>', '澄清 · 提交排程');
+    var requestId = typeof U.traceId === 'function' ? U.traceId('schedule') : null;
+    var traceExtra = { draftId: meta.draftId, confirmed: true, engineVersion: meta.engineVersion, rulesVersion: meta.rulesVersion };
+    traceFlow(requestId, 'schedule.commit', 'commit', 'started', traceExtra);
     var submission;
+    var syncErrorCode = null;
     try {
       submission = ZX.flows.goal.apply();
     } catch (e) {
+      syncErrorCode = e && e.code ? e.code : e.name;
       submission = false;
     }
     if (!submission || typeof submission.then !== 'function') {
       busy = false;
-      if (submission === false) renderRetry(planVersion);
-      else endSession();
+      if (submission === false) {
+        traceFlow(requestId, 'schedule.commit', 'commit', 'failed', Object.assign({}, traceExtra, { errorCode: syncErrorCode }));
+        renderRetry(planVersion);
+      } else {
+        traceFlow(requestId, 'schedule.commit', 'commit', 'completed', traceExtra);
+        endSession();
+      }
       return;
     }
     Promise.resolve(submission).then(function (ok) {
-      if (attempt !== submitAttempt || phase === 'idle') return;
+      if (attempt !== submitAttempt || phase === 'idle') { traceFlow(requestId, 'schedule.commit', 'commit', 'stale', traceExtra); return; }
       busy = false;
-      if (ok !== false) { endSession(); return; }
+      if (ok !== false) {
+        traceFlow(requestId, 'schedule.commit', 'commit', 'completed', traceExtra);
+        endSession();
+        return;
+      }
+      traceFlow(requestId, 'schedule.commit', 'commit', 'failed', traceExtra);
       renderRetry(planVersion);
-    }, function () {
-      if (attempt !== submitAttempt || phase === 'idle') return;
+    }, function (error) {
+      if (attempt !== submitAttempt || phase === 'idle') { traceFlow(requestId, 'schedule.commit', 'commit', 'stale', traceExtra); return; }
       busy = false;
+      traceFlow(requestId, 'schedule.commit', 'commit', 'failed', Object.assign({}, traceExtra, { errorCode: error && error.code ? error.code : error.name }));
       renderRetry(planVersion);
     });
   }
@@ -451,7 +532,17 @@ window.ZX = window.ZX || {};
       applySuggestion();
       return;
     }
-    if (act === 'apply') { applySuggestion(); return; }
+    if (act === 'apply') {
+      var applyExpectedPlan = data.clPlan;
+      var latestPlan = ZX.state.currentPlanVersion ? ZX.state.currentPlanVersion() : null;
+      if (applyExpectedPlan && latestPlan && applyExpectedPlan !== latestPlan) {
+        say('<p>计划已变化，旧建议卡已失效；已按最新计划重新生成草案，请重新确认。</p>', '澄清 · 草案已失效');
+        renderSuggestion();
+        return;
+      }
+      applySuggestion();
+      return;
+    }
     if (act === 'cal-h' || act === 'cal-w' || act === 'cal-d') { applyCal(act); return; }
   });
 

@@ -248,7 +248,15 @@ window.ZX = window.ZX || {};
       }
       if (hit) break;
     }
-    if (hit) hit.run(text);
+    if (hit) {
+      if (ZX.flows && ZX.flows.agentTools && typeof ZX.flows.agentTools.observe === 'function') {
+        ZX.flows.agentTools.observe('user', text);
+      }
+      hit.run(text);
+      if (ZX.flows && ZX.flows.agentTools && typeof ZX.flows.agentTools.observe === 'function') {
+        ZX.flows.agentTools.observe('assistant', '已执行：' + (hit.desc || hit.k[0]));
+      }
+    }
     else if (ZX.flows && ZX.flows.agentTools && typeof ZX.flows.agentTools.route === 'function') {
       /* 关键词未命中 → 受限语义路由（LLM 白名单意图）；不可用/未命中回落兜底 */
       ZX.flows.agentTools.route(text, INTENTS).then(function (handled) {

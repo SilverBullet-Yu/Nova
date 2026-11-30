@@ -34,4 +34,37 @@ function installUtil(sandbox) {
   );
 }
 
-module.exports = { storage: storage, installUtil: installUtil };
+function memoryOverlayStore() {
+  let current = null;
+  return {
+    available: () => true,
+    read: async () => current,
+    commit: async (scope, expected, changes) => {
+      if (current !== expected) return { status: 'conflict', current };
+      const next = {
+        overlay: current ? current.overlay : null,
+        trash: current ? current.trash : null,
+        revision: current ? current.revision + 1 : 0,
+        updatedAt: Date.now()
+      };
+      if (Object.prototype.hasOwnProperty.call(changes, 'overlay')) next.overlay = changes.overlay;
+      if (Object.prototype.hasOwnProperty.call(changes, 'trash')) next.trash = changes.trash;
+      let parsed = null;
+      if (typeof next.overlay === 'string') {
+        try { parsed = JSON.parse(next.overlay); } catch {}
+      }
+      const requested = parsed && Number.isSafeInteger(parsed.revision) && parsed.revision >= 0 ? parsed.revision : null;
+      next.revision = current ? Math.max(next.revision, requested === null ? 0 : requested) : (requested === null ? 0 : requested);
+      if (parsed) {
+        parsed.revision = next.revision;
+        parsed.updatedAt = next.updatedAt;
+        parsed.at = next.updatedAt;
+        next.overlay = JSON.stringify(parsed);
+      }
+      current = next;
+      return { status: 'committed', current: next };
+    }
+  };
+}
+
+module.exports = { storage: storage, installUtil: installUtil, memoryOverlayStore: memoryOverlayStore };

@@ -11,15 +11,16 @@ function makeSandbox() {
   const disk = new Map();
   const root = { dataset: {} };
   const ZX = {};
+  const localStorage = {
+    getItem: (k) => (disk.has(k) ? disk.get(k) : null),
+    setItem: (k, v) => disk.set(String(k), String(v)),
+    removeItem: (k) => disk.delete(k)
+  };
   const sandbox = {
-    window: { ZX },
+    window: { ZX, localStorage },
     ZX,
     document: { documentElement: root },
-    localStorage: {
-      getItem: (k) => (disk.has(k) ? disk.get(k) : null),
-      setItem: (k, v) => disk.set(String(k), String(v)),
-      removeItem: (k) => disk.delete(k)
-    }
+    localStorage
   };
   H.installUtil(sandbox);
   return { ZX, root, disk };
@@ -66,4 +67,28 @@ test('白名单外键 toggle 拒绝：gl3d 已撤开关（2026-11-28），不得
   ZX.util.togglePref('font');   // font 走 setPref 单值路径，toggle 必须拒绝
   assert.equal(disk.get('zx.ui_prefs') || null, before);
   assert.equal(root.dataset.gl3d, undefined);
+});
+
+test('云模型同意默认关闭，显式开启与关闭持久化到设备级隐私键', () => {
+  const { ZX, disk } = makeSandbox();
+  assert.equal(ZX.util.privacy().cloudLlm, false);
+  assert.equal(ZX.util.setCloudLlm(true).cloudLlm, true);
+  assert.equal(JSON.parse(disk.get('zx.privacy')).cloudLlm, true);
+  assert.equal(ZX.util.privacy().cloudLlm, true);
+  ZX.util.setCloudLlm(false);
+  assert.equal(ZX.util.privacy().cloudLlm, false);
+});
+
+test('agentTrace：白名单脱敏、保留最近 100 条且 traceCount 可读', () => {
+  const { ZX, disk } = makeSandbox();
+  ZX.util.agentTrace({ tool: 'plan.read', status: 'completed', prompt: 'secret-prompt', token: 'secret-token', title: 'secret-title' });
+  const first = JSON.parse(disk.get('zx.agentTrace'))[0];
+  assert.equal(first.tool, 'plan.read');
+  assert.equal(first.status, 'completed');
+  assert.equal('prompt' in first, false);
+  assert.equal('token' in first, false);
+  assert.equal('title' in first, false);
+  assert.doesNotMatch(JSON.stringify(first), /secret-/);
+  for (let i = 0; i < 105; i++) ZX.util.agentTrace({ tool: 'test', status: 'completed', at: i });
+  assert.equal(ZX.util.traceCount(), 100);
 });

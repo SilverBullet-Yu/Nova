@@ -24,11 +24,19 @@ window.ZX = window.ZX || {};
     return '未标注';
   }
 
-  function profileRow(n, value, sub) {
+  function profileRow(n, value, sub, action) {
     return '<div class="row2"><span class="k">' + n + '</span>' +
       '<span class="v">' + U.esc(String(value)) +
       (sub ? '<em style="font-style:normal;color:var(--txt3)"> · ' + U.esc(sub) + '</em>' : '') +
-      '</span></div>';
+      '</span>' + (action || '') + '</div>';
+  }
+
+  function timezoneSourceLabel(S) {
+    var current = S.placementModel && S.placementModel.timezone;
+    if (!current) return '未记录';
+    var local = null;
+    try { local = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { /* 使用系统采集兜底 */ }
+    return local && current !== local ? '用户校正 · 参与排程日期计算' : '系统采集 · 参与排程日期计算';
   }
 
   function me() {
@@ -43,7 +51,7 @@ window.ZX = window.ZX || {};
         '<div class="eyebrow">关于 · ' + U.esc(S.user.name) + '</div>' +
         '<h1>我的<span class="sub">可用时段与通知策略</span></h1>' +
       '</div><div class="vstats">' +
-        '<div class="vs"><span>周可用</span><b>' + S.user.weeklyH + ' h</b></div>' +
+        '<div class="vs"><span>周可用</span><b>' + U.num(S.feas.weeklyH, 0) + ' h</b></div>' +
         '<div class="vs"><span>每日上限</span><b>' + S.user.dailyCapMin + ' min</b></div>' +
         '<div class="vs"><span>高效时段</span><b>未分析</b></div>' +
       '</div></div>' +
@@ -67,17 +75,23 @@ window.ZX = window.ZX || {};
         profileRow('阶段目标',
           (S.goal && S.goal.source !== 'removed' && S.goal.name && String(S.goal.name).trim())
             ? String(S.goal.name) : '未设置',
-          goalSourceLabel(S.goal)) +
+          goalSourceLabel(S.goal),
+          (S.goal && S.goal.source !== 'removed' && S.goal.name && String(S.goal.name).trim())
+            ? '<button type="button" class="btn ghost" data-act="edit-goal">编辑</button>' : '') +
         profileRow('每周可用时段',
           ({ default: '默认模板', user: '用户设置', legacy: '旧版设置' }[S.availSource] || '来源未知'),
-          '编辑与恢复默认见下方「01 可用时段」') +
+          '7 × 4 时间带',
+          '<button type="button" class="btn ghost" data-act="edit-availability">编辑时段</button>') +
         profileRow('时区',
           (S.placementModel && S.placementModel.timezone) ? S.placementModel.timezone : '未记录',
-          '系统采集 · 参与排程日期计算') +
-        '<p class="pref-note">画像只包含你明确提供或确认的内容；删除阶段目标后不再用于排程、挽救与建议（7 天内可经备份恢复）。不会把统计推断写入画像。</p>' +
+          timezoneSourceLabel(S),
+          S.placementModel ? '<button type="button" class="btn ghost" data-act="edit-timezone">编辑时区</button>' : '') +
+        '<p class="pref-note">画像只包含你明确提供或确认的内容，可逐项编辑；删除阶段目标后不再用于排程、挽救与建议（7 天内可经备份恢复）。不会把统计推断写入画像。</p>' +
       '</div></div>' +
 
-      '<div class="sec-h"><span class="n">01</span><span class="t">可用时段</span><span class="rule"></span><span class="r">7 × 4 时间带</span></div>' +
+      (ZX.flows && ZX.flows.memory ? ZX.flows.memory.sectionHtml() : '') +
+
+      '<div class="sec-h"><span class="n">02</span><span class="t">可用时段</span><span class="rule"></span><span class="r">7 × 4 时间带</span></div>' +
       '<div class="panel"><div class="panel-b">' +
         '<div class="sd-avail-top"><span class="sd-avail-sum">' + sum + '</span>' +
           '<span class="sd-avail-tag">22–24 静默</span></div>' +
@@ -99,7 +113,7 @@ window.ZX = window.ZX || {};
         '<p class="sd-avail-note">22:00–08:00 为夜间静默，不可开启。</p>' +
       '</div></div>' +
 
-      '<div class="sec-h"><span class="n">02</span><span class="t">通知策略</span><span class="rule"></span><span class="r">分级可关</span></div>' +
+      '<div class="sec-h"><span class="n">03</span><span class="t">通知策略</span><span class="rule"></span><span class="r">分级可关</span></div>' +
       '<div class="panel"><div class="panel-b">' +
         '<div class="notice" style="margin-bottom:10px">提醒都在打开应用时检查，只在对话页说一次，不后台推送。</div>' +
         swRow('每日提醒', '打开时检查 · 19:00 后今日无记录则提示', 'daily') +
@@ -113,7 +127,9 @@ window.ZX = window.ZX || {};
         title: '数据与隐私',
         meta: S.exportLog ? '上次导出 ' + S.exportLog.rows + ' 行' : '本地主数据 · 完整备份',
         body:
-          '<p class="pref-note">计划、执行记录、目标与可用时段只保存在本机浏览器。配置 LLM 后，澄清文本与需求画像会发送给所配置的模型服务商；服务端仅接收计算所需参数，不上行业务状态。离线时仍可计算、保存、计时和备份。</p>' +
+          '<p class="pref-note">计划、执行记录、目标与可用时段只保存在本机浏览器。云模型默认关闭；配置 LLM 服务商并主动开启后，仅发送澄清文本、需求画像、最近 6 轮路由上下文与聚合执行近况，不发送业务主数据、执行正文、token 或旧队列。离线时仍可计算、保存、计时和备份。</p>' +
+          cloudLlmRow() +
+          '<div class="row2"><span class="k">流程追踪</span><span class="v">本机最近 ' + (ZX.util && ZX.util.traceCount ? ZX.util.traceCount() : 0) + ' 条 · 脱敏</span></div>' +
           '<div class="row2"><span class="k">数据模式</span><span class="v">本地主数据</span></div>' +
           '<div class="row2"><span class="k">服务端角色</span><span class="v">仅计算辅助</span></div>' +
           '<div class="row2"><span class="k">旧队列</span><span class="v" id="opPending">' +
@@ -129,7 +145,7 @@ window.ZX = window.ZX || {};
             '<button type="button" class="btn" data-act="import-backup">导入完整备份</button>' +
             '<span class="sd-data-n">JSON · 覆盖前保留 7 天恢复 · 不含凭据与旧队列</span></div>' +
           '<div class="sd-danger">' +
-            (S.goal && S.goal.source !== 'removed' && S.goal.name && String(S.goal.name).trim()
+            (ZX.settings && typeof ZX.settings.canRemoveGoal === 'function' && ZX.settings.canRemoveGoal(S.goal) && S.goal.name && String(S.goal.name).trim()
               ? '<button class="btn danger" data-act="remove-goal">删除阶段目标</button>'
               : '') +
             '<button class="btn danger" data-act="wipe">删除全部数据</button>' +
@@ -187,6 +203,13 @@ window.ZX = window.ZX || {};
     return '<div class="sw"><div><span class="n">' + n + '</span><small>' + sub + '</small></div>' +
       '<span class="spacer"></span><button type="button" class="tg ' + (S.notif[key] ? 'on' : '') + '" data-act="tg" data-key="' + key + '"' +
       ' role="switch" aria-checked="' + (S.notif[key] ? 'true' : 'false') + '" aria-label="' + n + '"></button></div>';
+  }
+
+  function cloudLlmRow() {
+    var enabled = !!(ZX.util && typeof ZX.util.privacy === 'function' && ZX.util.privacy().cloudLlm);
+    return '<div class="sw"><div><span class="n">云模型处理</span><small>默认关闭 · 主动开启后才会发送 LLM 请求</small></div>' +
+      '<span class="spacer"></span><button type="button" class="tg ' + (enabled ? 'on' : '') + '" data-act="llm-consent"' +
+      ' role="switch" aria-checked="' + (enabled ? 'true' : 'false') + '" aria-label="云模型处理"></button></div>';
   }
 
   ZX.views = ZX.views || {};

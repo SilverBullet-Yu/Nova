@@ -101,6 +101,9 @@ test('对话普通重排先预览，确认只写一次', async () => {
   assert.equal(state.tasks[0].est, 50);
   assert.equal(ops.length, 0);
   assert.match(messages.at(-1), /重排待确认/);
+  assert.match(messages.at(-1), /局部修复范围/);
+  assert.match(messages.at(-1), /仅 diff 中 1 项进入变更候选/);
+  assert.match(messages.at(-1), /nova-replan-p0-1/);
   ZX.flows.replan.confirmReplan();
   ZX.flows.replan.confirmReplan();
   assert.equal(state.tasks[0].est, 35);

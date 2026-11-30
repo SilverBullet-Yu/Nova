@@ -75,25 +75,21 @@
 
 ### 3.1 产品主题色（`assets/css/app.css` 的 `:root`）
 
-现行视觉语言为 Claymorphism（黏土，2026-11-22 选定），以 `docs/FRONTEND-CONTRACT.md` §5 与 `assets/css/app.css` 的有效 token 为准；旧奶油纸 / 天空蓝配色已不再是规范。下表取自 `app.css` 的首个 `:root` 块（`data-*` 深色档为断点覆盖，不改基础规范）。
+现行视觉语言为浅色 Claymorphism（黏土），以 `docs/DESIGN.md` 与 `assets/css/app.css` 的页签层生效值为准；顶部 `:root` 中的旧深色 / 薰衣草值不是当前页面主题。下表取自 `--home-color-*` 及其页签映射。
 
-| 角色 | token | 值 |
+| 角色 | token | 当前生效值 |
 |---|---|---|
-| 页面底 / 卡片面 / 次级面 | `--bg` / `--panel` / `--panel2` | `#EFE9F7` / `#FFFFFF` / `#F7F4FC` |
-| 分隔线 | `--line` / `--line2` | `rgba(143,130,217,.20)` / `rgba(143,130,217,.30)` |
-| 正文 / 次级 / 元信息 | `--txt` / `--txt2` / `--txt3` | `#4A4463` / `#655E86` / `#736D92` |
-| 活性色（主色）/ 半透 / 浅底 | `--ac` / `--ac2` / `--acbg` | `#178265` / `rgba(23,130,101,.5)` / `rgba(59,175,142,.10)` |
-| 活性色按钮上的字色 | `--ac-ink` | `#0a1a10` |
-| 蜜桃（承接旧 `--pink` / `--cinnabar` 两名） | `--pink` / `--cinnabar` | `#E8955B` / `#E8955B` |
-| 荧光笔底（不承载语义） | `--hlbg` | `#EFE7FF` |
-| 警示 / 危险 / 正常 | `--warn` / `--bad` / `--ok` | `#A9713A` / `#C25B4E` / `#1E8F6C` |
-
-衍生层（`--ac-a08`…`--ac-a45`、`--warn-a*`、`--bad-a*`、`--ok-a*`）由 `color-mix()` 从基础色派生，换肤只改 `:root` 基础值。
+| 页面底 / 卡片面 / 次级面 | `--bg` / `--panel` / `--panel2` | `#f2f7f5` / `#f8fcfa` / `#e8f4f1` |
+| 分隔线 | `--line` / `--line2` | `rgba(76,115,119,.20)` / `rgba(76,115,119,.30)` |
+| 正文 / 次级 / 元信息 | `--txt` / `--txt2` / `--txt3` | `#263f50` / `#405f69` / `#5a7277` |
+| 活性色（主色）/ 深色 / 按钮字色 | `--ac` / `--ac-deep` / `--ac-ink` | `#326879` / `#244e5d` / `#203e4a` |
+| 蜜桃（旧名保留） | `--pink` / `--cinnabar` / `--peach-dk` | `#ffb18e` / `#ffb18e` / `#ff9271` |
+| 警示 / 危险 / 正常 | `--warn` / `--bad` / `--ok` | `#f1c46b` / `#f07a71` / `#8FE3CF` |
 
 **主题色与形象用色不是同一套值**，分三种关系：
 
-- 形象主色 `#4C7FD0`（面罩描边 / 竖条眼 / 耳根透镜）属冷蓝，与 UI 活性色 `--ac #178265`（深薄荷）既不同值也不同色系，互不引用；改 UI 主色不必改形象。
-- 消息落款印已由朱砂改为蜜桃：`--peach-dk #E8955B` 底 + `--ac-ink` 字；专注态的耳、面罩描边与进度环仍用形象侧朱砂 `#A03B2C`，两套色板互不影响。
+- 形象主色 `#4C7FD0`（面罩描边 / 竖条眼 / 耳根透镜）属冷蓝，与 UI 活性色 `--ac #326879`（青瓷蓝绿）既不同值也不同色系，互不引用；改 UI 主色不必改形象。
+- 消息落款印使用蜜桃 `--peach-dk #ff9271` 底 + `--ac-ink #203e4a` 字；专注态的耳、面罩描边与进度环仍用形象侧朱砂 `#A03B2C`，两套色板互不影响。
 - `favicon-v4.svg` 底色 `#FBF7EF` 是图标专用纸底；`index.html` 的 `<meta name="theme-color" content="#F2F7F5">` 对应首页浅色档 `--bg`，`color-scheme` 为 `light`，与图标底色不同值，不构成同源同值关系。
 
 ### 3.2 墨蓝涂装（产品内使用）
@@ -189,7 +185,7 @@ SVG 内不含任何动画（经 `<img>` 引用也读不到页面上的 `data-mot
 | 状态素材齐全 | 列出 `assets/img/` | 10 个 `mascot-v4*.svg` + 4 个 `avatar-v4*.svg`（含 `avatar-v4-sprite.svg`）+ `favicon-v4.svg`，共 15 个 |
 | 画布尺寸正确 | 读 SVG 根元素 | 主立绘 240×210、头像 96×96、图标 16×16，`viewBox` 与宽高一致 |
 | 状态映射与素材一致 | 在 `assets/js/` 与 `index.html` 中检索 `assets/img/` 引用 | 每个被引用的文件名都在 `assets/img/` 中存在；§4 表中 9 行与实际文件逐字一致；接入状态以 §4 表末列为准 |
-| 主题色一致 | 读 `assets/css/app.css` 的 `:root` | `--bg #EFE9F7`、`--ac #178265`、`--pink` / `--cinnabar #E8955B`、`--warn #A9713A` 等与 §3.1 表一致 |
+| 主题色一致 | 读取 chat 与非 chat 页签下的 `getComputedStyle`，并对照 `--home-color-*` 映射 | `--bg #f2f7f5`、`--ac #326879`、`--pink` / `--cinnabar #ffb18e`、`--warn #f1c46b` 等与 §3.1 表一致；不得只读顶部 `:root` 旧值 |
 | 接入无报错 | `npm start` 后打开首页 | 控制台无错误；首屏出现 `mascot-v4.svg`，顶栏出现 `avatar-v4.svg`，标签页出现 `favicon-v4.svg` |
 | 离线与聆听形象 | 停服后刷新首页；在输入框输入文字，随后发送 | 顶栏出现 `.sync-offline` 离线头像且不破图（`alt` / `title` 为「离线 · 本地可用」，有旧队列时追加「旧队列已隔离 N」）；输入台头像换为聆听形象（`alt` 为「诺瓦正在聆听」），发送后回待机 |
 | 内联副本一致 | `node scripts/build-mascot-v4.js` 后比对 | `assets/js/mascot-inline.js` 的三枚 data URI 解码后分别与 `assets/img/avatar-v4.svg`、`avatar-v4-listen.svg`、`avatar-v4-offline.svg` 逐字节一致 |

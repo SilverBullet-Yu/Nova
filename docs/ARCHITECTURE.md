@@ -9,7 +9,7 @@
 | 约束 | 现状（源码可验证） |
 | --- | --- |
 | 确定性引擎 | `../shared/engine/` 四个引擎均为纯函数：不读时钟、不读随机数、不做 I/O，同一输入必得同一输出 |
-| LLM 只做理解与分析 | `../server/llm.js` 仅承担对话式澄清与拆解建议（OpenAI 兼容协议，`node:` 内置 fetch，无 SDK）；输出一律结构化 JSON 并经 schema 归一与边界夹紧，R 值判定与排程块仍由本地纯函数产出，LLM 不产出任何排程块 |
+| LLM 只做理解、分析与受限路由 | `../server/llm.js` 承担对话式澄清、拆解建议与白名单语义路由（OpenAI 兼容协议，`node:` 内置 fetch，无 SDK）；输出一律结构化 JSON 并经 schema 归一与边界夹紧，目录外意图归一为 `unknown`，R 值判定与排程块仍由本地纯函数产出，LLM 不产出任何排程块或新增写路径 |
 | 依赖边界 | 服务端零第三方运行时依赖，只用 Node 内置能力；前端为原生 JS + CSS，并使用 `../assets/vendor/` 中本地 vendored Three.js r152（包版本 `0.152.2`）与 CSS3DRenderer，不依赖 CDN。`../package.json` 无 `dependencies`/`devDependencies` 不等于全栈无第三方 |
 | 业务主数据 | 浏览器 `localStorage['zx.overlay']` 是唯一业务主数据；服务端 JSON 文件只保留历史业务数据，前端不拉取、不接收、不上行 |
 | 服务端持久化 | `../server/store/memory.js` 按 `userId` 分区并写入 JSON 文件，启动时读取；重排草案和复核收据仍只在进程内，无数据库；这些均不构成本机主数据或云端备份 |
@@ -33,7 +33,7 @@
 | 引擎桥接 | `engine.js` | 可行性 / 排程 / 重排后端优先、本地产物兜底；确认与撤销只调用本机纯函数；`feasibilityNow`/`attributeNow` 为本地入口 |
 | 原语 | `ui.js`、`util.js` | 提示/弹层/焦点等 UI 原语与通用工具 |
 | 对话 | `assistant.js` | 意图路由，重排/撤销/降载/通知等对话动作 |
-| 流程 | `flows/replan.js`、`flows/clarify.js`、`flows/goal.js`、`flows/rescue.js`、`flows/exec.js`、`flows/planedit.js`、`flows/settings.js` | 本机重排确认 / 撤销、对话式需求澄清（LLM 驱动，含降级链）、目标落地、中断挽救、执行记录、计划编辑、CSV / 完整备份、覆盖前 trash 与数据清理 |
+| 流程 | `flows/replan.js`、`flows/clarify.js`、`flows/goal.js`、`flows/rescue.js`、`flows/exec.js`、`flows/planedit.js`、`flows/settings.js`、`flows/memory.js` | 本机重排确认 / 撤销、对话式需求澄清（LLM 驱动，含降级链）、目标落地、中断挽救、执行记录、计划编辑、CSV / 完整备份、覆盖前 trash 与数据清理、本地记忆候选 / 采纳 / 拒绝 / 纠正 / 删除 / 过期 |
 | 视图 | `views/today.js`、`views/plan.js`、`views/data.js`、`views/me.js` | 四个子页渲染 |
 | GL 视觉层 | `gl/engine.js`、`gl/background.js`、`gl/nav.js`、`gl/mascot3d.js`、`gl/stage.js` | WebGL / CSS3D 双渲染器、背景、导航、3D 形象与 DOM 内容克隆同步；当前五页为统一首页风格而显示真实 DOM 并隐藏舞台；隐藏时不创建 renderer、不拾取、不调度 rAF、不克隆 DOM，显示后懒初始化并 refresh；对话按源节点/dirty 集合增量克隆；模块仍挂载 `window.ZX_GL*`，不重写业务引擎 |
 | 装配 | `main.js` | 页签（对话/今日/计划/数据/我的，对话为默认）、事件绑定、渲染循环与 overlay 落盘；DOM 初始化后按首帧开关启动 GL |
@@ -46,16 +46,17 @@
 
 `../server/main.js`（HTTP 编排：CORS、鉴权与限流、请求体上限、headers/request/keep-alive 超时与最大连接数）；`../deploy/nginx.conf.example` 提供反向代理边界示例→ `../server/api/routes.js`（路由注册表：路径 / 处理器 / `public` / `limit` 元数据单一声明，入参校验，错误统一形状 `{ error: { code, message } }`；handler 可同步返回或返回 Promise，LLM 端点为异步）→ `../server/api/errors.js`（错误码表与 `ApiError`，llm.js 与 routes.js 共用、避免 require 环）→ `../server/llm.js`（LLM 理解与分析层，见 3.3）→ `../server/auth.js`（凭证签发校验、限流桶机制）→ `../server/store/memory.js`（历史用户分区、op 合并、幂等索引）。当前前端只使用 health / auth / feasibility / schedule / replan / LLM；`state`、`plan/review`、`replan/confirm`、`replan/undo`、`sync/ops` 与 attribute 仅服务端保留，前端不使用。响应原语与静态托管分别拆至 `../server/resp.js` 与 `../server/static.js`（白名单 `/`、`/index.html`、`/assets/*`、`/shared/*`，目录穿越防护）。
 
-### 3.3 LLM 理解与分析层（`../server/llm.js`，2026-11-22 新增）
+### 3.3 LLM 理解、分析与受限路由层（`../server/llm.js`，2026-11-22 新增，2026-11-29 扩展）
 
-目标工作流「多轮澄清 → 确认需求 → 分析制订 → 可视化执行」中，LLM 只承担前两段的「理解」与第三段的「分析建议」：
+目标工作流「多轮澄清 → 确认需求 → 分析制订 → 可视化执行」中，LLM 只承担前两段的「理解」、第三段的「分析建议」以及关键词未命中时的受限语义路由：
 
 | 职责 | 入口 | 说明 |
 | --- | --- | --- |
 | 多轮澄清 | `clarifyTurn(messages, profile)` → `{ reply, profile, done, missing }` | 诺瓦人设 system prompt + 槽位定义（goalType/goalName/deadline/weeklyH/level/subjects/preferences）；每轮只追问缺失槽位；画像深合并（LLM 未给的槽位不覆盖既有值）；`done` 与槽位齐备性由服务端复核，防幻觉放行 |
 | 拆解建议 | `analyzeProfile(profile, history)` → `{ summary, demandH, weeklyH, tasks[], risks[], advice }` | 只产出「学什么 / 各科多少时间 / 风险」；`est` 夹紧 15–240、`weight` 夹紧 0–1、条目上限 8；**不含排程块**，排程仍由 `schedule()` 纯函数执行 |
+| 语义路由 | `routeIntent(text, catalog, context?)` → `{ intent, reply, catalogSize }` | 目录由前端 `flows/agent-tools.js` 从既有意图生成并剥离执行体；可选上下文仅含最近 ≤6 轮、每条 ≤500 字，用于理解省略指代，不持久化；只允许目录内名称，目录外 / 缺失一律归一 `unknown` 且 `reply` 为空串；命中仅指回既有 flow，不新增确认、撤销、演示或任意工具写路径 |
 
-接入与安全：OpenAI 兼容 `POST {LLM_BASE_URL}/chat/completions`，`LLM_API_KEY` 只在服务端进程内，不进仓库不下发前端；未配置抛 `E5010`（503）、调用失败/超时 `E5011`（502）、输出不可解析 `E5012`（502）；LLM 输出先 `parseJsonContent`（容忍围栏与噪声）再经白名单归一（`normalizeProfile` / `normalizeSuggestion`），未知字段不透传、长度截断。前端 `flows/clarify.js` 按错误码降级到现有关键词 + 四步表单流程。
+接入与安全：OpenAI 兼容 `POST {LLM_BASE_URL}/chat/completions`，`LLM_API_KEY` 只在服务端进程内，不进仓库不下发前端；未配置抛 `E5010`（503）、调用失败/超时 `E5011`（502）、输出不可解析 `E5012`（502）；LLM 输出先 `parseJsonContent`（容忍围栏与噪声）再经白名单归一（`normalizeProfile` / `normalizeSuggestion` / `normalizeCatalog`，路由结果再按目录白名单归一），未知字段不透传、长度截断。前端 `flows/clarify.js` 按错误码降级到现有关键词 + 四步表单流程；`flows/agent-tools.js` 在未配置、失败或 `unknown` 时回落关键词兜底。
 
 静态托管白名单仅 `/`、`/index.html`、`/assets/*`、`/shared/*`，并做目录穿越防护；其余路径返回 404 / `E2001`。
 
@@ -77,7 +78,7 @@
 
 ### 4.2 前端运行时字段
 
-`../assets/js/state.js` 在种子之上补充：`sessions[]`（执行记录）、`attrCounts`（归因计数）、`replanHistory[]`（重排历史）、`replanRecord`、`lastFeas`、`snapshot`、`interrupted` 与 `consecutiveZeroDays`。任务归一同时保留契约名 `subject` 与视图名 `s`。`serverSeq` 仍保留初值 88123 以兼容旧代码，但当前前端不消费服务端序号；本机计划版本由 `currentPlanVersion()` 生成并写入 overlay / 完整备份。
+`../assets/js/state.js` 在种子之上补充：`sessions[]`（执行记录）、`attrCounts`（归因计数）、`replanHistory[]`（重排历史）、`replanRecord`、`lastFeas`、`snapshot`、`interrupted`、`consecutiveZeroDays` 与 `memory[]`（记忆候选 / 已采纳记忆）。任务归一同时保留契约名 `subject` 与视图名 `s`。`serverSeq` 仍保留初值 88123 以兼容旧代码，但当前前端不消费服务端序号；本机计划版本由 `currentPlanVersion()` 生成并写入 overlay / 完整备份。
 
 ### 4.3 服务端历史分区结构（仅服务端保留，前端不使用）
 
@@ -108,7 +109,7 @@
 - 四级顺序执行，首个通过校验即停：L1 顺延（按权重降序填入未来 7 天普通容量；`allowBuffer=true` 时才使用独立弹性容量）、L2 压缩（仅当待排分钟超出剩余容量 `overflow > 0` 时触发，按权重升序压缩，下限 `floor(est × compressFloor)`）、L3 替代（同 `domain` 内 `freq` 与 `weight` 双高者替换低者，原任务标 `substituted` 退出待办）、L4 放弃（只给建议，`accepted=false` 且 `needsConfirmation=true`）。
 - L3 按域预索引候选，已在 pending 的候选产生同一待排集合，首次放置失败后不再重复计算；L4 只排序一次并逐项移除。结果合并使用 ID 索引。`npm run bench:replan` 覆盖 8–500 任务，子进程 1500ms 硬超时、单次 250ms 软预算，异常或超预算均非零退出；当前 500 任务合成基准约 82ms。暂不引入 Worker，保留同步纯函数契约与操作上限，后续若预算扩大再评估可终止线程池。
 - `placementModel.taskSegmentsMap()` 一次归一化并返回按 taskId 索引的独立分段集合；`state.taskSegmentsMap()` 以模型引用为键缓存，今日、计划、日期查询和投影复用，单任务查询仍返回克隆，避免调用方修改缓存。
-- `nextWeek` 按日期携带本轮已装入待办的 `releasedMinutes` / `releasedBufferMinutes`，同一结果回灌为 week 输入时先释放再装载，不重复放大基线。v3 挽救把 `unplanned` backlog 纳入缺口与压缩预估；未排入任务只更新剩余工时，不伪造落点。可用时段变化通过 `placementModel.matchesSlots` 检测并提示当前窗口仍保留旧时段，是否立即重建仍待产品裁定。
+- `nextWeek` 按日期携带本轮已装入待办的 `releasedMinutes` / `releasedBufferMinutes`，同一结果回灌为 week 输入时先释放再装载，不重复放大基线。v3 挽救把 `unplanned` backlog 纳入缺口与压缩预估；未排入任务只更新剩余工时，不伪造落点。可用时段变化通过 `placementModel.matchesSlots` 检测并提示当前窗口仍保留旧时段；2026-11-30 用户裁决保持该行为，不自动重建，也不在普通重排中静默改期。
 - 三条防雪崩断言：① 未来 7 天负载增幅不超过 `loadGrowthCap`（零基线下 `loadDelta=null`、`growthApplicable=false`）；② 普通负载不得超过 `capacity`、弹性负载不得超过 `buffer`，两类容量独立检查；③ 连续 `consecutiveNoImproveCap` 次未改善即在入口短路，`verdict = 'blocked'` 并转目标校准（`consecutiveOk`）。L2 另有事后守卫 `compressedShareOk`（压缩占比不超过 30%）。
 - `locks`（`{ taskId: true }`）是硬约束：不参与装载、压缩、替代、放弃，也不进入 `diff`。
 - `snapshot = { tasks, week, timestamp, placementModel? }`，`timestamp` 由调用方注入（引擎不读时钟）；`undoReplan` 反向应用快照，不重算；`confirmReplan` 要求 `verdict='needsConfirmation'` 且策略、diff、快照和下一步落点结构完整，确认后置 `accepted=true`、`verdict='ok'`。当前前端在确认后写入本机 overlay，不写服务端；服务端旧 confirm / undo 仅服务端保留，前端不使用。
@@ -127,7 +128,7 @@
 
 | 存储键 | 内容与边界 |
 | --- | --- |
-| `zx.overlay` | 唯一业务主数据。固定 `format='nova-overlay'`、`version=3`、`syncMode='local-only'`、`installId`、`revision`、`updatedAt`；业务白名单为 `planVersion`、`tasks`、`sessions`、`goal`、`feas`、`week`、`weekShift`、`placementModel`、`dayAssign`、`locks`、`avail`、`availSource`、`notif`、`attrCounts`、`replanHistory`、`replanSnapshot`。渲染路径统一落盘 |
+| `zx.overlay` | 唯一业务主数据。固定 `format='nova-overlay'`、`version=3`、`syncMode='local-only'`、`installId`、`revision`、`updatedAt`；业务白名单为 `planVersion`、`tasks`、`sessions`、`goal`、`feas`、`week`、`weekShift`、`placementModel`、`dayAssign`、`locks`、`avail`、`availSource`、`notif`、`attrCounts`、`replanHistory`、`replanSnapshot`、`memory`（旧 v3 可缺省，空记忆不写入）。渲染路径统一落盘 |
 | `zx.install_id` | 本机安装标识；写 overlay 时带入，不是云端账户 |
 | `zx.op_queue` | 旧 op 原字节只读隔离；`queueOp` 不写，`pendingCount=0`，`legacyPendingCount` 统计旧 pending 并显示「N 项已隔离」；无上行或补传；删除本机业务数据时仍保留 |
 | `zx.auth_token` | `{ token, userId, expiresAt }`，仅用于计算鉴权；不进入完整备份 |
@@ -139,7 +140,7 @@
 
 overlay 损坏、格式 / 版本无效、v3 元数据、v3 必填业务快照缺字段、落点模型或业务结构不符、未来 `version>3` 会保留原键并暂停覆盖；旧 v1/v2 无模型证据时保持 legacy，不反推日期或从 `total-buf` 猜容量。显式导入有效备份或确认删除才解除熔断。保存失败会单独告警。启动只恢复本机 overlay；启动与 `online` 只探测 health，不拉取或接收服务端状态。
 
-跨标签页采用业务快照基线检查：写前重读 `zx.overlay`，外部业务变更/删除/非法元数据即拒绝覆盖并置粘滞冲突；`storage` 事件检测本页未保存修改。冲突时暂停保存、删除、重排确认和撤销，用户先导出本页备份再刷新。仅元数据变化且业务相同可接受新 revision。导入回滚保留另一页的新写入/删除；支持 Web Locks 时导入/删除/恢复事务串行化。不可读 overlay 只能替换本次加载的同一 raw。显式删除先预检并恢复本次 trash 写入，损坏/未来版本仍可显式删除；删除回读异常保留 trash；trash 清理/恢复只删本次 raw；未来版本修复保留可读 revision。该机制不是原子 CAS，只提供顺序旧版本保护，不承诺多页同时写线性一致。
+跨标签页采用业务快照基线检查：写前重读 `zx.overlay`，外部业务变更/删除/非法元数据即拒绝覆盖并置粘滞冲突；`storage` 事件检测本页未保存修改。支持 IndexedDB 时，`shared/local-overlay-store.js` 以 revision/updatedAt 对 overlay 镜像执行原子 CAS，成功后才写 `localStorage`；竞争失败页恢复赢家 raw 并暂停本页写入。无 IndexedDB 时保留同步顺序旧版本保护，不承诺多页同时写线性一致。冲突时暂停保存、删除、重排确认和撤销，用户先导出本页备份再刷新。仅元数据变化且业务相同可接受新 revision。导入回滚保留另一页的新写入/删除；支持 Web Locks 时导入/删除/恢复事务串行化。不可读 overlay 只能替换本次加载的同一 raw。显式删除先预检并恢复本次 trash 写入，损坏/未来版本仍可显式删除；删除回读异常保留 trash；trash 清理/恢复只删本次 raw；未来版本修复保留可读 revision；CAS 失败时本页变更回滚，赢家数据不被旧快照覆盖。
 
 ### 6.3 本机写入、备份与隔离
 
@@ -150,6 +151,10 @@ overlay 损坏、格式 / 版本无效、v3 元数据、v3 必填业务快照缺
 「我的」CSV 导出计划与记录；完整 JSON 备份为 `format='nova-backup'`、`version=1`，含 `createdAt`、`installId` 和 overlay 业务白名单快照，不含 token、旧队列或旧待复核计划。导入先校验格式 / 版本 / 时间 / 安装标识 / snapshot 结构 / 安全 ID / 文本长度 / 标签与控制字符 / 禁用字段，用户确认后保存旧 trash 原值并写覆盖前快照，再写 overlay 并回读校验；失败同时回滚 overlay 与 trash，回滚也失败时明确告警并保留页面。删除全部数据会先保存 7 天 trash，再移除 overlay，避免重载复活；旧队列与旧待复核计划仍原样隔离，不随本机业务删除清除。
 
 M3 的 `deferred` 仅表示今日暂缓，不是真实改期：任务退出今日待办 / 时间带、计划普通块、挽救与重排候选，在今日和计划页独立展示并可恢复，计划日期不变；旧 `deferredTo` 只作兼容提示。v3 真实改期已接入具体日期与完整区块；legacy 未自动迁移。
+
+### 6.4 本地记忆候选
+
+`shared/memory-model.js` 是纯函数领域模型，`flows/memory.js` 负责本机事务与界面。分析只读取近 30 天非补录执行记录，生成时段偏好、估时偏差与感受模式候选；每条候选包含稳定 ID、类别、内容、来源、证据会话 ID / 样本数 / 时间窗 / 指标、创建 / 更新 / 过期时间与指纹。候选默认 `candidate`，用户确认后才变为 `accepted`；相反估时证据进入 `conflict`，可拒绝、删除或显式替换旧记忆。新记忆按 `goalType` 关联，`global` 记忆跨目标可用；旧的无类型记忆必须重新确认范围。采纳和纠正都重置 90 天 TTL，拒绝、删除或过期后不进入建议上下文。建议上下文只取当前目标或全局记忆，最多 3 条，不改变确定性引擎硬约束。`memory` 非空时写入 overlay 与完整备份，旧 v3 / 备份缺字段按空列表兼容；账号、跨设备同步与服务端历史副本均不在本期范围。
 
 ## 7. 关键业务流
 
@@ -166,11 +171,13 @@ M3 的 `deferred` 仅表示今日暂缓，不是真实改期：任务退出今�
 | 项 | 现状 |
 | --- | --- |
 | 鉴权 | 当前计算接口使用 `Authorization: Bearer <token>`；凭证形态 `nj1.<payloadBase64url>.<sigBase64url>`，HMAC-SHA256 签名，密钥取 `NOVA_AUTH_SECRET`（至少 32 字节），有效期 7 天（`TOKEN_TTL_MS`）。health / auth 免鉴权；业务主数据不依赖服务端身份，凭证不进入完整备份 |
-| 限流 | 服务端固定窗口、单进程内存，按「身份 + 路由」隔离，未认证路由按来源 IP 隔离。阈值：`POST /api/auth/session` 60/60 s（按 IP）、`POST /api/sync/ops` 60/60 s、`POST /api/replan` 与 `/replan/confirm` 12/60 s（`/api/replan/undo` 当前不设限流，2026-11-24 已确认保持现状；前端不调用）、`POST /api/feasibility` 与 `/schedule` 与 `/plan/review` 与 `/attribute` 30/60 s，`/api/llm/clarify` 与 `/api/llm/analyze` 10/60 s；超限返回 429 与 `Retry-After`，不排队也不自动重试。旧业务接口限额仅服务端保留，前端不使用 |
+| 限流 | 服务端固定窗口、单进程内存，按「身份 + 路由」隔离，未认证路由按来源 IP 隔离。阈值：`POST /api/auth/session` 60/60 s（按 IP）、`POST /api/sync/ops` 60/60 s、`POST /api/replan` 与 `/replan/confirm` 12/60 s（`/api/replan/undo` 当前不设限流，2026-11-24 已确认保持现状；前端不调用）、`POST /api/feasibility` 与 `/schedule` 与 `/plan/review` 与 `/attribute` 30/60 s，`/api/llm/clarify` 与 `/api/llm/analyze` 与 `/api/llm/route` 各 10/60 s；超限返回 429 与 `Retry-After`，不排队也不自动重试。旧业务接口限额仅服务端保留，前端不使用 |
 | CORS | 仅对 `NOVA_ALLOWED_ORIGINS` 精确白名单中的来源返回 CORS 头；`file://` 的 `null` origin 默认关闭，仅显式列入白名单或设置 `NOVA_ALLOW_NULL_ORIGIN=1` 时放行。同源浏览器请求不依赖 CORS；允许方法 `GET, POST, OPTIONS`，允许头 `Content-Type, Authorization`，`Max-Age 600`，带 `Vary: Origin` |
 | 静态资源 | 白名单 `/`、`/index.html`、`/assets/*`、`/shared/*`；非 GET/HEAD 返回 405 |
 | 请求体 | 上限 1 MiB（`MAX_BODY_BYTES = 1048576`），超限 `E4002`；JSON 非法 `E1001` |
 | 前端计算降级 | 普通请求超时 3000 ms；可行性 / 排程 / 重排调用失败或结构不合约时回退同一本地产物（`ZX.engine.source` 记为 `local`）；确认 / 撤销与归因始终本机执行。顶栏在线基础文案为「本地主数据 · 服务端仅计算」，有旧 pending 时改为「本地主数据 · 旧队列已隔离 N」；离线基础文案为「离线 · 本地可用」并附隔离数量，「我的」页显示「N 项已隔离」；不显示待处理角标。离线 / 聆听头像取自 `mascot-inline.js` 内联 data URI；`zx.pending_plan` 不自动复核，无补传或自动补审 |
+| 云模型隐私 | `zx.privacy.cloudLlm` 默认关闭；API 层在同意前拒绝 LLM 联网请求，不签发计算凭证。发送范围限定为澄清文本、需求画像、最近 6 轮路由上下文与聚合执行近况；业务主数据、执行正文、token 与旧队列不发送 |
+| 流程追踪 | `zx.agentTrace` 本机保留最近 100 条白名单元数据，关联请求 ID、工具、阶段、状态、计划/规则/引擎版本、草案 ID、确认/撤销与耗时；不记录提示词、用户正文、任务标题或 token |
 | 体积 | 不保留文件数 / 字节数固定快照。文件磁盘体积用 Node `fs.statSync(path).size` 实测；汇总时声明目录与扩展名范围，计入 `assets/vendor/`，注明是否含测试 / 服务端及是否压缩。浏览器实际传输量另用开发者工具 Network 在禁用缓存后刷新测量，并记录浏览器、协议与压缩口径，不与磁盘字节混用 |
 | 第三方资源 | `../index.html` 以本地相对路径加载 vendored Three.js r152 与 CSS3DRenderer，无 CDN、远程字体或埋点依赖；SVG 素材位于仓内，GL 形象由 `gl/mascot3d.js` 构建；CSS 使用本地渐变背景；历史 Wikimedia Commons 素材仅保留来源注释，不加载远程图片。业务 API / 可选服务端 LLM 也可能发起网络请求 |
 
@@ -193,6 +200,7 @@ M3 的 `deferred` 仅表示今日暂缓，不是真实改期：任务退出今�
 | `POST /api/sync/ops` | **仅服务端保留，前端不使用** | 是 | `ops[]`（至多 200 条） | `{ accepted[], serverSeq }` |
 | `POST /api/llm/clarify` | 使用（理解） | 是 | `messages`/`profile?` | `{ reply, profile, done, missing }` |
 | `POST /api/llm/analyze` | 使用（分析建议） | 是 | `profile`/`history?` | 拆解建议，不含排程块 |
+| `POST /api/llm/route` | 使用（受限语义路由） | 是 | `text`/`catalog`/`context?` | `{ intent, reply, catalogSize }`；上下文为最近 ≤6 轮，目录外归一 `unknown`，命中仅指回既有 flow |
 
 已下线端点（返回 404 / `E2001`，见 `../test/api.test.js`）：`POST /api/sessions`、`GET /api/sync`、`GET /api/reports/weekly`。
 
@@ -239,6 +247,7 @@ M3 的 `deferred` 仅表示今日暂缓，不是真实改期：任务退出今�
 | `NOVA_HTTP_KEEP_ALIVE_TIMEOUT_MS` | keep-alive 超时，默认 `5000`ms，范围 1000–60000 |
 | `NOVA_HTTP_MAX_CONNECTIONS` | 最大连接数，默认 `128`，范围 1–10000 |
 | `NOVA_LLM_MAX_REQUEST_BYTES` | LLM 上下文请求字节上限，默认 256 KiB，联网前校验 |
+| `LLM_TIMEOUT_MS` | 服务端 LLM 调用超时，默认 30000 ms，允许范围 3000–120000 ms；前端 LLM 请求仍使用固定 30000 ms 预算 |
 
 ### 9.4 命令
 

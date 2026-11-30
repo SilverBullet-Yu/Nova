@@ -59,7 +59,10 @@
       if (draft.planVersion !== version()) return record(draft, 'stale');
       draft.status = 'committing';
       try {
-        directory.get(draft.tool).commit(draft.result);
+        const committed = directory.get(draft.tool).commit(draft.result);
+        if (committed && typeof committed.then === 'function') {
+          return committed.then(() => record(draft, 'committed'), () => record(draft, 'failed'));
+        }
       } catch {
         return record(draft, 'failed');
       }

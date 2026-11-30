@@ -100,11 +100,28 @@
           var next = {
             overlay: current ? current.overlay : null,
             trash: current ? current.trash : null,
-            revision: current && Number.isSafeInteger(current.revision) ? current.revision + 1 : 1,
+            revision: current && Number.isSafeInteger(current.revision) ? current.revision + 1 : 0,
             updatedAt: Date.now()
           };
           if (Object.prototype.hasOwnProperty.call(changes, 'overlay')) next.overlay = changes.overlay;
           if (Object.prototype.hasOwnProperty.call(changes, 'trash')) next.trash = changes.trash;
+          var parsedOverlay = null;
+          if (typeof next.overlay === 'string') {
+            try {
+              var candidate = JSON.parse(next.overlay);
+              if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) parsedOverlay = candidate;
+            } catch (e) { /* 不可读 overlay 原样保留，由加载熔断处理 */ }
+          }
+          var requestedRevision = parsedOverlay && Number.isSafeInteger(parsedOverlay.revision) && parsedOverlay.revision >= 0
+            ? parsedOverlay.revision : null;
+          if (current) next.revision = Math.max(next.revision, requestedRevision === null ? 0 : requestedRevision);
+          else next.revision = requestedRevision === null ? 0 : requestedRevision;
+          if (parsedOverlay) {
+            parsedOverlay.revision = next.revision;
+            parsedOverlay.updatedAt = next.updatedAt;
+            parsedOverlay.at = next.updatedAt;
+            next.overlay = JSON.stringify(parsedOverlay);
+          }
           store.put(next, RECORD_KEY);
           outcome = { status: 'committed', current: next };
         };

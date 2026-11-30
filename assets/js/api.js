@@ -237,9 +237,36 @@ window.ZX = window.ZX || {};
   function health() { return call('GET', '/api/health'); }
   /* LLM 理解与分析层：失败/未配置由服务端以 E5010/5011/5012 报出，调用方按码降级；
      使用独立 30s 预算（LLM_TIMEOUT），普通计算仍走 TIMEOUT 3s */
-  function llmClarify(p) { return call('POST', '/api/llm/clarify', p || {}, { timeout: LLM_TIMEOUT }); }
-  function llmAnalyze(p) { return call('POST', '/api/llm/analyze', p || {}, { timeout: LLM_TIMEOUT }); }
-  function llmRoute(p) { return call('POST', '/api/llm/route', p || {}, { timeout: LLM_TIMEOUT }); }
+  function cloudLlmEnabled() {
+    return !!(ZX.util && typeof ZX.util.privacy === 'function' && ZX.util.privacy().cloudLlm === true);
+  }
+  function llmRequest(path, body, tool, requestId) {
+    var U = ZX.util || {};
+    requestId = requestId || (typeof U.traceId === 'function' ? U.traceId(tool) : null);
+    var startedAt = Date.now();
+    function trace(status, errorCode) {
+      if (typeof U.agentTrace !== 'function') return;
+      U.agentTrace({ requestId: requestId, tool: tool, stage: 'network', status: status,
+        at: startedAt, durationMs: Date.now() - startedAt, errorCode: errorCode || '', source: 'local' });
+    }
+    if (!cloudLlmEnabled()) {
+      var blocked = new Error('云模型处理未启用');
+      blocked.code = 'LLM_CONSENT_REQUIRED';
+      trace('blocked', blocked.code);
+      return Promise.reject(blocked);
+    }
+    trace('started');
+    return call('POST', path, body || {}, { timeout: LLM_TIMEOUT }).then(function (result) {
+      trace('completed');
+      return result;
+    }, function (error) {
+      trace('failed', error && error.code);
+      throw error;
+    });
+  }
+  function llmClarify(p, requestId) { return llmRequest('/api/llm/clarify', p, 'llm.clarify', requestId); }
+  function llmAnalyze(p, requestId) { return llmRequest('/api/llm/analyze', p, 'llm.analyze', requestId); }
+  function llmRoute(p, requestId) { return llmRequest('/api/llm/route', p, 'llm.route', requestId); }
 
   ZX.api = {
     /* op 队列键名的单一事实源（settings.js 的 wipe 也按此键清队列） */

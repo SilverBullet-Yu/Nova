@@ -19,6 +19,14 @@ window.ZX = window.ZX || {};
     return typeof ZX.state.transact === 'function' ? ZX.state.transact(mutate) : mutate();
   }
 
+  function settleCommit(mutate, onSuccess, onError) {
+    var result;
+    try { result = commitState(mutate); }
+    catch (e) { if (onError) onError(); return; }
+    if (result && typeof result.then === 'function') result.then(onSuccess, onError);
+    else if (onSuccess) onSuccess();
+  }
+
   var PCTS = [25, 50, 75, 100];              /* 完成度四档 */
   var FEELS = ['顺利', '吃力', '分心', '疲惫']; /* 执行状态，可选 */
   var REASONS = ['临时有事', '状态不好', '任务过难', '其他']; /* 跳过原因 */
@@ -249,10 +257,12 @@ window.ZX = window.ZX || {};
     };
     if (o.plannedEst !== undefined) sess.plannedEst = Math.max(0, Math.round(U.num(o.plannedEst, 0)));
     S.sessions.push(sess);
-    U.appendTrace('zx.executionTrace', {
+    var trace = {
       id: sess.id, tool: 'execution', at: sess.endAt, planVersion: sess.planVersion,
       rulesVersion: 'nova-execution-p0-1', status: 'recorded-local'
-    });
+    };
+    U.appendTrace('zx.executionTrace', trace);
+    if (typeof U.agentTrace === 'function') U.agentTrace(trace);
     try {
       ZX.api.queueOp({ entity: 'session', entityId: o.taskId, field: 'recorded', value: sess });
     } catch (e) { /* 离线写队列失败不影响本地记录 */ }
@@ -297,7 +307,7 @@ window.ZX = window.ZX || {};
       completion: completion,
       plannedEst: beforeEst,
       feel: o.feel || null,
-      isBackfill: false
+      isBackfill: !!o.isBackfill
     });
 
     if (resized) {
@@ -523,29 +533,48 @@ window.ZX = window.ZX || {};
     });
   }
 
-  function commitRecord(id, mins, completion, feel, startAt, endAt) {
+  function commitRecord(id, mins, completion, feel, startAt, endAt, isBackfill) {
     var S = ZX.state;
     var t = task(id);
-    if (!t || t.done || t.skipped || t.deferred || t.abandoned || t.substituted) return;
+    if (!t || t.done || t.skipped || t.deferred || t.abandoned || t.substituted) return false;
     var beforeEst = U.num(t.est, 0);
     var sess, attr, interrupted, consecutiveZeroDays;
-    try {
-      var commit = function () {
-        /* 本次 session 会补齐今天；归因仍使用写入前的断更事实。 */
-        consecutiveZeroDays = ZX.flows.rescue ? ZX.flows.rescue.zeroDaysFromSessions() : 0;
-        sess = applyRecord(id, {
-          minutes: mins, completion: completion, feel: feel,
-          startAt: startAt, endAt: endAt
-        });
-        interrupted = ZX.flows.rescue ? ZX.flows.rescue.detect() : false;
-        attr = runAttribution(t, sess, beforeEst, consecutiveZeroDays);
-      };
-      if (typeof S.transact === 'function') S.transact(commit);
-      else commit();
-    } catch (e) {
+    function fail() {
       ZX.ui.toast('执行记录未能保存，本次变更已回滚', 'warn');
-      return;
+      return false;
     }
+    if (isBackfill === true) {
+      var backfillTransaction;
+      try {
+        backfillTransaction = commitState(function () {
+          sess = record({
+            taskId: id, startAt: startAt, endAt: endAt,
+            minutes: mins, completion: completion, feel: feel,
+            status: 'backfill', isBackfill: true
+          });
+        });
+      } catch (e) { return fail(); }
+      function finishBackfill() {
+        ZX.render({ skipOverlaySave: true });
+        ZX.ui.toast('已补录 ' + U.hm(mins), 'ok');
+        return sess;
+      }
+      if (backfillTransaction && typeof backfillTransaction.then === 'function') {
+        return backfillTransaction.then(finishBackfill, fail);
+      }
+      return finishBackfill();
+    }
+    var commit = function () {
+      /* 本次 session 会补齐今天；归因仍使用写入前的断更事实。 */
+      consecutiveZeroDays = ZX.flows.rescue ? ZX.flows.rescue.zeroDaysFromSessions() : 0;
+      sess = applyRecord(id, {
+        minutes: mins, completion: completion, feel: feel,
+        startAt: startAt, endAt: endAt
+      });
+      interrupted = ZX.flows.rescue ? ZX.flows.rescue.detect() : false;
+      attr = runAttribution(t, sess, beforeEst, consecutiveZeroDays);
+    };
+    function finish() {
     ZX.render({ skipOverlaySave: true });
     ZX.ui.toast(completion >= 100 ? '已记录 ' + U.hm(mins) : '已记录 ' + completion + '%', 'ok');
 
@@ -576,6 +605,14 @@ window.ZX = window.ZX || {};
         : (left ? '' : '<p style="color:var(--txt3);font-size:11px">没有追加任务。按计划结束，比多学 20 分钟更重要。</p>')) +
       attributionHtml(attr, interrupted),
       '执行 · 完成 ' + (sess ? sess.completion : 100) + '%');
+      return sess;
+    }
+    var transaction;
+    try { transaction = commitState(commit); }
+    catch (e) { return fail(); }
+    if (transaction && typeof transaction.then === 'function') return transaction.then(finish, fail);
+    finish();
+    return sess;
   }
 
   /* ---------- 跳过 ---------- */
@@ -636,28 +673,26 @@ window.ZX = window.ZX || {};
       var P = window.Rhythm && window.Rhythm.placementModel;
       released = P.releaseTask(S.placementModel, id, '已跳过', 'pm_skip_' + now.toString(36) + '_');
     }
-    try {
-      commitState(function () {
-        if (released) {
-          S.placementModel = released.model;
-          S.syncPlacementProjection();
-        }
-        t.skipped = true;
-        t.skipReason = reason;
-        t.skippedAt = now;
-        record({
-          taskId: id, startAt: now, endAt: now,
-          minutes: 0, completion: 0, status: 'skip', isBackfill: false
-        });
+    settleCommit(function () {
+      if (released) {
+        S.placementModel = released.model;
+        S.syncPlacementProjection();
+      }
+      t.skipped = true;
+      t.skipReason = reason;
+      t.skippedAt = now;
+      record({
+        taskId: id, startAt: now, endAt: now,
+        minutes: 0, completion: 0, status: 'skip', isBackfill: false
       });
-    } catch (e) {
+    }, function () {
+      ZX.render({ skipOverlaySave: true });
+      ZX.ui.toast('已跳过 · 不计入欠账');
+      say('<p>已跳过：<b>' + U.esc(t.title) + '</b>（' + U.esc(reason) + '）。' +
+        '<b>不计入欠账</b>，也不占今日剩余；需要时在「已跳过」里恢复即可。</p>', '执行 · 跳过');
+    }, function () {
       ZX.ui.toast('跳过未能保存，本次变更已回滚', 'warn');
-      return;
-    }
-    ZX.render({ skipOverlaySave: true });
-    ZX.ui.toast('已跳过 · 不计入欠账');
-    say('<p>已跳过：<b>' + U.esc(t.title) + '</b>（' + U.esc(reason) + '）。' +
-      '<b>不计入欠账</b>，也不占今日剩余；需要时在「已跳过」里恢复即可。</p>', '执行 · 跳过');
+    });
   }
 
   function restoreTask(id) {
@@ -673,45 +708,49 @@ window.ZX = window.ZX || {};
         return;
       }
     }
-    try {
-      commitState(function () {
-        if (restored) {
-          S.placementModel = restored.model;
-          S.syncPlacementProjection();
-        }
-        t.skipped = false;
-        t.skipReason = null;
-        t.skippedAt = null;
-      });
-    } catch (e) {
+    settleCommit(function () {
+      if (restored) {
+        S.placementModel = restored.model;
+        S.syncPlacementProjection();
+      }
+      t.skipped = false;
+      t.skipReason = null;
+      t.skippedAt = null;
+    }, function () {
+      ZX.render({ skipOverlaySave: true });
+      /* 全量重绘会丢焦点：放回同项的「恢复」按钮（该按钮存在时） */
+      U.refocus(U.$('[data-sc="restore"][data-id="' + id + '"]'));
+      ZX.ui.toast('已恢复', 'ok');
+    }, function () {
       ZX.ui.toast('恢复未能保存，本次变更已回滚', 'warn');
-      return;
-    }
-    ZX.render({ skipOverlaySave: true });
-    /* 全量重绘会丢焦点：放回同项的「恢复」按钮（该按钮存在时） */
-    U.refocus(U.$('[data-sc="restore"][data-id="' + id + '"]'));
-    ZX.ui.toast('已恢复', 'ok');
+    });
   }
 
   /* 今日暂缓的统一恢复：只清暂缓元数据，不改任务、计划日期或其他退役保护。 */
   function restoreDeferred(id) {
     var t = task(id);
     if (!t || !t.deferred) return false;
+    function success() {
+      ZX.render({ skipOverlaySave: true });
+      ZX.ui.toast('已恢复 · 计划日期未变', 'ok');
+      say('<p>已恢复：<b>' + U.esc(t.title) + '</b>。仅清除今日暂缓，未修改计划日期。</p>', '执行 · 恢复');
+      return true;
+    }
+    function fail() {
+      ZX.ui.toast('恢复未能保存，本次变更已回滚', 'warn');
+      return false;
+    }
+    var transaction;
     try {
-      commitState(function () {
+      transaction = commitState(function () {
         delete t.deferred;
         delete t.deferredTo;
         delete t.deferredAt;
         delete t.deferredReason;
       });
-    } catch (e) {
-      ZX.ui.toast('恢复未能保存，本次变更已回滚', 'warn');
-      return false;
-    }
-    ZX.render({ skipOverlaySave: true });
-    ZX.ui.toast('已恢复 · 计划日期未变', 'ok');
-    say('<p>已恢复：<b>' + U.esc(t.title) + '</b>。仅清除今日暂缓，未修改计划日期。</p>', '执行 · 恢复');
-    return true;
+    } catch (e) { return fail(); }
+    if (transaction && typeof transaction.then === 'function') return transaction.then(success, fail);
+    return success();
   }
 
   function toggleSkipped() {
@@ -800,24 +839,30 @@ window.ZX = window.ZX || {};
     var startAt = day.getTime();
     var endAt = startAt + mins * 60000;
 
+    function success() {
+      ZX.render({ skipOverlaySave: true });
+      ZX.ui.toast('已补录 ' + U.hm(mins));
+      say('<p>已补录：<b>' + (t ? U.esc(t.title) : U.esc(taskId)) + '</b>，' + U.hm(mins) +
+        ' · 完成度 ' + completion + '%。' +
+        '<b>不计入达成率</b>，任务工时也保持不变。</p>', '执行 · 补录');
+      return true;
+    }
+    function fail() {
+      ZX.ui.toast('补录未能保存，本次变更已回滚', 'warn');
+      return false;
+    }
+    var transaction;
     try {
-      commitState(function () {
+      transaction = commitState(function () {
         record({
           taskId: taskId, startAt: startAt, endAt: endAt,
           minutes: mins, completion: completion,
           status: 'backfill', isBackfill: true
         });
       });
-    } catch (e) {
-      ZX.ui.toast('补录未能保存，本次变更已回滚', 'warn');
-      return false;
-    }
-    ZX.render({ skipOverlaySave: true });
-    ZX.ui.toast('已补录 ' + U.hm(mins));
-    say('<p>已补录：<b>' + (t ? U.esc(t.title) : U.esc(taskId)) + '</b>，' + U.hm(mins) +
-      ' · 完成度 ' + completion + '%。' +
-      '<b>不计入达成率</b>，任务工时也保持不变。</p>', '执行 · 补录');
-    return true;
+    } catch (e) { return fail(); }
+    if (transaction && typeof transaction.then === 'function') return transaction.then(success, fail);
+    return success();
   }
 
   /* ---------- 今日页按钮委托（不改 main.js） ---------- */

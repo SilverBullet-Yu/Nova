@@ -18,10 +18,16 @@ const assistantSrc = fs.readFileSync(require.resolve('../assets/js/assistant.js'
    installUtil 要求 sandbox.window.ZX 指向测试持有的对象（util.js 向其挂载 util） */
 function makeSandbox() {
   const ZX = {};
-  const sandbox = { window: { ZX: ZX } };
+  const disk = new Map();
+  const localStorage = {
+    getItem: k => (disk.has(k) ? disk.get(k) : null),
+    setItem: (k, v) => disk.set(String(k), String(v)),
+    removeItem: k => disk.delete(k)
+  };
+  const sandbox = { window: { ZX, localStorage } };
   H.installUtil(sandbox);
   vm.runInNewContext(agentSrc, sandbox, { filename: 'agent-tools.js' });
-  return { ZX, sandbox };
+  return { ZX, sandbox, disk };
 }
 
 /* 微任务冲刷：等 route() 的 Promise 链跑完 */
@@ -120,6 +126,38 @@ test('route：E5010 未配置 → 置位降级，后续不再打请求；resetFo
   assert.equal(ZX.flows.agentTools.isDown(), false);
 });
 
+test('route：云模型同意关闭只回落，不锁定 llmDown，开启后仍可重试', async () => {
+  const runs = [];
+  const { ZX } = makeSandbox();
+  let calls = 0;
+  ZX.api = { llmRoute: () => { calls++; return Promise.reject({ code: 'LLM_CONSENT_REQUIRED' }); } };
+  ZX.assistant = { say: () => {}, typing: () => ({ remove() {} }) };
+  const intents = fakeIntents(runs);
+  assert.equal(await ZX.flows.agentTools.route('按刚才说的继续', intents), false);
+  assert.equal(ZX.flows.agentTools.isDown(), false);
+  ZX.api.llmRoute = () => { calls++; return Promise.resolve({ intent: 'goal_new', reply: '' }); };
+  assert.equal(await ZX.flows.agentTools.route('换个目标', intents), true);
+  assert.equal(calls, 2);
+  assert.deepEqual(runs, ['goal_new']);
+});
+
+test('工具调用留痕只含白名单元数据，不记录计划标题或输入正文', async () => {
+  const { ZX, disk } = makeSandbox();
+  ZX.state = {
+    tasks: [{ id: 't1', title: 'secret-title', est: 60 }],
+    goal: { name: 'secret-goal' },
+    currentPlanVersion: () => 'plan-test'
+  };
+  await ZX.flows.agentTools.call('plan.read');
+  const events = JSON.parse(disk.get('zx.agentTrace') || '[]');
+  assert.ok(events.length >= 2);
+  assert.equal(events[0].tool, 'plan.read');
+  assert.equal(events[0].status, 'started');
+  assert.equal(events.at(-1).status, 'completed');
+  assert.equal(events.at(-1).planVersion, 'plan-test');
+  assert.doesNotMatch(JSON.stringify(events), /secret-title|secret-goal/);
+});
+
 test('route：目录裁剪为空 / api 缺失 → false 不打请求', async () => {
   const runs = [];
   const { ZX } = makeSandbox();
@@ -132,6 +170,194 @@ test('route：目录裁剪为空 / api 缺失 → false 不打请求', async () 
   await flush();
   assert.equal(handled, false);
   assert.equal(api.calls.length, 0, '目录为空不得发起请求');
+});
+
+test('route：只发送最近 6 轮内存上下文，当前文本不重复进入 context', async () => {
+  const runs = [];
+  const { ZX } = makeSandbox();
+  const api = apiStub(() => Promise.resolve({ intent: 'goal_new', reply: '' }));
+  ZX.api = api;
+  ZX.assistant = { say: () => {}, typing: () => ({ remove() {} }) };
+  const tools = ZX.flows.agentTools;
+  for (let i = 1; i <= 10; i++) tools.observe('user', '历史消息 ' + i);
+  await tools.route('按刚才说的继续', fakeIntents(runs));
+  assert.equal(api.calls[0].context.length, 6);
+  assert.deepEqual(JSON.parse(JSON.stringify(api.calls[0].context.map((m) => m.content))),
+    ['历史消息 5', '历史消息 6', '历史消息 7', '历史消息 8', '历史消息 9', '历史消息 10']);
+  assert.equal(api.calls[0].context.some((m) => m.content === '按刚才说的继续'), false);
+  tools.resetForTest();
+});
+
+test('工具目录：只暴露窄接口，确认、撤销、演示与任意 Shell 不在目录', async () => {
+  const { ZX } = makeSandbox();
+  const names = ZX.flows.agentTools.TOOL_NAMES;
+  assert.deepEqual(JSON.parse(JSON.stringify(names)), [
+    'plan.read', 'feasibility.evaluate', 'replan.preview',
+    'schedule.preview', 'execution.prepare', 'execution.commit'
+  ]);
+  await assert.rejects(() => ZX.flows.agentTools.call('shell.exec', { command: 'rm -rf x' }), /未授权/);
+  await assert.rejects(() => ZX.flows.agentTools.call('replan.confirm', {}), /未授权/);
+});
+
+test('plan.read：返回裁剪后的只读计划，不修改状态', async () => {
+  const { ZX } = makeSandbox();
+  ZX.state = {
+    tasks: [{ id: 't1', subject: '数学', s: '数学', title: '极限', est: 60, weight: 0.8, date: '2026-12-01', time: '08:00–09:00' }],
+    goal: { name: '考研', deadline: '2027-12-20', weeklyH: 20 },
+    locks: { t1: true },
+    currentPlanVersion: () => 'plan-1'
+  };
+  const before = JSON.stringify(ZX.state);
+  const out = await ZX.flows.agentTools.call('plan.read');
+  assert.equal(out.result.planVersion, 'plan-1');
+  assert.equal(out.result.tasks[0].locked, true);
+  assert.equal(out.result.tasks[0].status, 'active');
+  assert.equal(JSON.stringify(ZX.state), before);
+});
+
+test('feasibility.evaluate 与 replan.preview：复用统一引擎且预览不写状态', async () => {
+  const { ZX } = makeSandbox();
+  const calls = [];
+  ZX.state = {
+    tasks: [{ id: 't1', est: 60 }],
+    feasInput: () => ({ weeklyH: 20, weeks: 10, discount: 0.85, demand: 100 }),
+    replanInput: () => ({ tasks: [{ id: 't1', est: 60 }], week: [] })
+  };
+  ZX.engine = {
+    source: 'local',
+    feasibility: (input) => { calls.push(['feas', input]); return Promise.resolve({ R: 1.7 }); },
+    replan: (input) => { calls.push(['replan', input]); return Promise.resolve({ verdict: 'ok', diff: [] }); }
+  };
+  const before = JSON.stringify(ZX.state);
+  const f = await ZX.flows.agentTools.call('feasibility.evaluate');
+  const r = await ZX.flows.agentTools.call('replan.preview');
+  assert.equal(f.result.R, 1.7);
+  assert.equal(r.result.verdict, 'ok');
+  assert.equal(calls.length, 2);
+  assert.equal(JSON.stringify(ZX.state), before);
+});
+
+test('schedule.preview：拒绝超限输入，合法输入只返回引擎结果', async () => {
+  const { ZX } = makeSandbox();
+  let seen = null;
+  ZX.engine = { source: 'local', schedule: (input) => { seen = input; return Promise.resolve({ blocks: [], unplanned: [], version: 'planner-1.0.0' }); } };
+  await assert.rejects(() => ZX.flows.agentTools.call('schedule.preview', {
+    tasks: Array.from({ length: 501 }, () => ({})), slots: []
+  }), /超过/);
+  const out = await ZX.flows.agentTools.call('schedule.preview', { tasks: [], slots: [] });
+  assert.equal(out.result.version, 'planner-1.0.0');
+  assert.equal(seen.tasks.length, 0);
+});
+
+test('execution.prepare/commit：准备阶段不写入，显式确认后只写一次', async () => {
+  const { ZX } = makeSandbox();
+  let version = 'plan-1';
+  ZX.state = {
+    tasks: [{ id: 't1', title: '极限', est: 60, done: false }],
+    sessions: [],
+    currentPlanVersion: () => version
+  };
+  ZX.flows.exec = {
+    commitRecord: (id, minutes, completion, feel, startAt, endAt) => {
+      const session = { id: 's1', taskId: id, minutes, completion, feel, startAt, endAt };
+      ZX.state.sessions.push(session);
+      return session;
+    }
+  };
+  await assert.rejects(() => ZX.flows.agentTools.call('execution.prepare', {
+    taskId: 't1', minutes: null, completion: 75
+  }), /实际用时/);
+  const prepared = await ZX.flows.agentTools.call('execution.prepare', {
+    taskId: 't1', minutes: 45, completion: 75, feel: '顺利', startAt: 1000, endAt: 3700000
+  });
+  assert.equal(ZX.state.sessions.length, 0, '准备草案不得写执行记录');
+  await assert.rejects(() => ZX.flows.agentTools.call('execution.commit', { token: prepared.result.token }), /显式确认/);
+  const committed = await ZX.flows.agentTools.call('execution.commit', { token: prepared.result.token, confirmed: true });
+  assert.equal(committed.result.ok, true);
+  assert.equal(ZX.state.sessions.length, 1);
+  assert.equal(ZX.state.sessions[0].completion, 75);
+  await assert.rejects(() => ZX.flows.agentTools.call('execution.commit', { token: prepared.result.token, confirmed: true }), /不存在或已使用/);
+});
+
+test('execution.commit：底层异步保存失败时拒绝提交且 trace 记为 failed', async () => {
+  const { ZX, disk } = makeSandbox();
+  ZX.state = {
+    tasks: [{ id: 't1', title: '极限', est: 60, done: false }],
+    sessions: [],
+    currentPlanVersion: () => 'plan-1'
+  };
+  ZX.flows.exec = {
+    commitRecord: () => Promise.reject(new Error('SYNTHETIC_CAS_FAILURE'))
+  };
+  const prepared = await ZX.flows.agentTools.call('execution.prepare', {
+    taskId: 't1', minutes: 30, completion: 50
+  });
+  await assert.rejects(
+    () => ZX.flows.agentTools.call('execution.commit', { token: prepared.result.token, confirmed: true }),
+    /SYNTHETIC_CAS_FAILURE/
+  );
+  assert.equal(ZX.state.sessions.length, 0);
+  const events = JSON.parse(disk.get('zx.agentTrace') || '[]');
+  assert.equal(events.filter((event) => event.tool === 'execution.commit').at(-1).status, 'failed');
+});
+
+test('execution.prepare：未来执行时间不得进入当前计划执行草案', async () => {
+  const { ZX } = makeSandbox();
+  ZX.state = {
+    tasks: [{ id: 't1', title: '极限', est: 60, done: false }],
+    sessions: [],
+    currentPlanVersion: () => 'plan-1'
+  };
+  const future = Date.now() + 86400000;
+  await assert.rejects(() => ZX.flows.agentTools.call('execution.prepare', {
+    taskId: 't1', minutes: 30, completion: 50, startAt: future, endAt: future + 1800000
+  }), /未来|时间/);
+  assert.equal(ZX.state.sessions.length, 0);
+});
+
+test('execution.prepare/commit：显式补录草案保留 isBackfill', async () => {
+  const { ZX } = makeSandbox();
+  ZX.state = {
+    tasks: [{ id: 't1', title: '极限', est: 60, done: false }],
+    sessions: [],
+    currentPlanVersion: () => 'plan-1'
+  };
+  let seen = null;
+  ZX.flows.exec = {
+    commitRecord: (...args) => {
+      seen = args;
+      const session = { id: 's-backfill', taskId: args[0], minutes: args[1], completion: args[2],
+        startAt: args[4], endAt: args[5], isBackfill: args[6] === true, planVersion: null };
+      ZX.state.sessions.push(session);
+      return session;
+    }
+  };
+  const prepared = await ZX.flows.agentTools.call('execution.prepare', {
+    taskId: 't1', minutes: 30, completion: 100, isBackfill: true,
+    startAt: Date.now() - 3600000, endAt: Date.now() - 1800000
+  });
+  assert.equal(prepared.result.draft.isBackfill, true);
+  const committed = await ZX.flows.agentTools.call('execution.commit', { token: prepared.result.token, confirmed: true });
+  assert.equal(seen[6], true);
+  assert.equal(committed.result.session.isBackfill, true);
+  assert.equal(committed.result.session.planVersion, null);
+});
+
+test('execution.commit：计划版本变化后拒绝旧草案且不写入', async () => {
+  const { ZX } = makeSandbox();
+  let version = 'plan-1';
+  let writes = 0;
+  ZX.state = {
+    tasks: [{ id: 't1', est: 60 }],
+    sessions: [],
+    currentPlanVersion: () => version
+  };
+  ZX.flows.exec = { commitRecord: () => { writes++; } };
+  const prepared = await ZX.flows.agentTools.call('execution.prepare', { taskId: 't1', minutes: 30, completion: 50 });
+  version = 'plan-2';
+  await assert.rejects(() => ZX.flows.agentTools.call('execution.commit', { token: prepared.result.token, confirmed: true }), /计划已变化/);
+  assert.equal(writes, 0);
+  assert.equal(ZX.state.sessions.length, 0);
 });
 
 test('契约：assistant INTENTS 语义名与 agent-tools 白名单完全一致', () => {

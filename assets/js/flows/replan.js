@@ -38,6 +38,7 @@ window.ZX = window.ZX || {};
   function saveReplanTrace(event) {
     /* 本地存储不可用时不影响草案结案（appendTrace 内部静默吞错） */
     U.appendTrace('zx.replanTrace', event);
+    if (typeof U.agentTrace === 'function') U.agentTrace(event);
   }
   var previewRequest = 0;
   function replanFlow() {
@@ -79,7 +80,11 @@ window.ZX = window.ZX || {};
     /* 锁定是引擎入参的硬约束：diff 中不会出现锁定任务，这里只统计展示，不做过滤 */
     var locks = (S.locks && typeof S.locks === 'object') ? S.locks : {};
     var lockCount = S.tasks.filter(function (t) { return !t.done && locks[t.id]; }).length;
-    var provenance = '<p>用户指令：重排；建议来源：确定性引擎。</p>';
+    var affected = Object.create(null);
+    rawDiff.forEach(function (d) { if (d && d.taskId) affected[d.taskId] = true; });
+    var affectedCount = Object.keys(affected).length;
+    var untouchedCount = S.tasks.filter(function (t) { return !t.done && !affected[t.id]; }).length;
+    var provenance = '<p>用户指令：重排；建议来源：确定性引擎 · 规则 ' + U.esc(REPLAN_RULES_VERSION) + '。</p>';
     var diff = rawDiff;
     var needsConfirm = !!(res && res.needsConfirmation === true);
     var loadDelta = res && Object.prototype.hasOwnProperty.call(res, 'loadDelta') ? res.loadDelta : 0;
@@ -156,6 +161,7 @@ window.ZX = window.ZX || {};
       '<div class="ecard-b">' +
         '<div class="erow"><span class="k">变更</span><span class="why">延期 ' + deferred.length + ' · 压缩 ' + compressed.length + ' · 放弃 ' + abandoned.length + '</span><span class="v">未来 7 天 ' + (loadDelta === null ? '增幅不适用（零基线）' : (loadDelta >= 0 ? '+' : '') + U.pct(loadDelta)) + '</span></div>' +
         (lockCount ? '<div class="erow"><span class="k">锁定</span><span class="why">锁定任务是硬约束，不参与顺延 / 压缩 / 替代 / 放弃</span><span class="v ac">' + lockCount + ' 个锁定块保持原样</span></div>' : '') +
+        '<div class="erow"><span class="k">局部修复范围</span><span class="why">仅 diff 中 ' + affectedCount + ' 项进入变更候选；其余 ' + untouchedCount + ' 个未完成任务保持原落点</span><span class="v">' + (pendingDraftId ? U.esc(pendingDraftId) : '未生成草案') + '</span></div>' +
         '<div class="erow"><span class="k">弹性位</span><span class="why">' + bufferNote + '</span><span class="v ac">' + (guards.bufferPreserved === false ? '已超容量' : '容量内') + '</span></div>' +
         diffHtml +
         (unsupportedPlacement ? '<p>当前计划板不能保存跨日拆分或未知日期；本次不写入，请调整后重新预览。</p>' : '') +
@@ -278,8 +284,9 @@ window.ZX = window.ZX || {};
         placementModel: afterModel, replanRecord: res, replanned: true, replanHistory: history });
       if (afterModel && S.syncPlacementProjection) S.syncPlacementProjection();
     };
-    if (typeof S.transact === 'function') S.transact(commit);
-    else commit();
+    if (typeof S.transact === 'function') return S.transact(commit);
+    commit();
+    return true;
   }
 
   function confirmAbandonFlow(expectedId) {
@@ -300,35 +307,40 @@ window.ZX = window.ZX || {};
       return;
     }
     var before = S.currentPlanVersion ? S.currentPlanVersion() : null;
-    var result = replanWorkflow.confirm(id);
-    if (result.status !== 'committed') { say('<p>未应用重排，请重新生成预览。</p>'); return; }
-    var entry = S.replanHistory[S.replanHistory.length - 1];
-    var after = S.currentPlanVersion ? S.currentPlanVersion() : null;
-    Object.assign(entry, {
-      requestId: id, rulesVersion: REPLAN_RULES_VERSION,
-      planVersionBefore: before, planVersionAfter: after
-    });
-    var res = S.replanRecord;
-    var canVeto = true;
-    try {
+    function complete(result) {
+      if (!result || result.status !== 'committed') { say('<p>未应用重排，请重新生成预览。</p>'); return; }
+      var entry = S.replanHistory[S.replanHistory.length - 1];
+      var after = S.currentPlanVersion ? S.currentPlanVersion() : null;
+      Object.assign(entry, {
+        requestId: id, rulesVersion: REPLAN_RULES_VERSION,
+        planVersionBefore: before, planVersionAfter: after
+      });
+      var res = S.replanRecord;
+      function finalize(canVeto) {
+        ZX.render({ skipOverlaySave: true });
+        ZX.api.queueOp({ entity: 'plan', entityId: 'replan', field: 'applied', value: { loadDelta: res.loadDelta, diff: res.diff } });
+        S.snapshot.moved.forEach(function (move) { queueReplanMove(move.taskId, move.to); });
+        res.diff.forEach(function (d) {
+          if (d.op === 'abandon' && !(S.locks && S.locks[d.taskId])) {
+            ZX.api.queueOp({ entity: 'task', entityId: d.taskId, field: 'abandoned', value: true });
+          }
+        });
+        renderReplanResult(res, { confirmed: true, draftId: id, planVersion: after, canVeto: canVeto });
+      }
       var bindVeto = function () {
         res.vetoContext = { draftId: id, planVersion: after };
         S.replanRecord = res;
       };
-      if (typeof S.transact === 'function') S.transact(bindVeto);
-      else { bindVeto(); if (typeof S.saveOverlay === 'function') S.saveOverlay(); }
-    } catch (e) {
-      canVeto = false;
+      var bound;
+      try {
+        bound = typeof S.transact === 'function' ? S.transact(bindVeto) : (bindVeto(), true);
+      } catch (e) { bound = false; }
+      if (bound && typeof bound.then === 'function') bound.then(function () { finalize(true); }, function () { finalize(false); });
+      else finalize(bound !== false);
     }
-    ZX.render({ skipOverlaySave: true });
-    ZX.api.queueOp({ entity: 'plan', entityId: 'replan', field: 'applied', value: { loadDelta: res.loadDelta, diff: res.diff } });
-    ZX.state.snapshot.moved.forEach(function (move) { queueReplanMove(move.taskId, move.to); });
-    res.diff.forEach(function (d) {
-      if (d.op === 'abandon' && !(ZX.state.locks && ZX.state.locks[d.taskId])) {
-        ZX.api.queueOp({ entity: 'task', entityId: d.taskId, field: 'abandoned', value: true });
-      }
-    });
-    renderReplanResult(res, { confirmed: true, draftId: id, planVersion: after, canVeto: canVeto });
+    var result = replanWorkflow.confirm(id);
+    if (result && typeof result.then === 'function') result.then(complete, function () { say('<p>未应用重排，请重新生成预览。</p>'); });
+    else complete(result);
   }
 
   function queueReplanMove(taskId, day) {
@@ -387,42 +399,54 @@ window.ZX = window.ZX || {};
     }
     var tasks = Array.isArray(snap.tasks) ? U.clone(snap.tasks) : [];
 
-    /* 立即本地反向应用：与重排前逐条一致，不重算 */
-    S.tasks = tasks.map(ZX.state.normTask);
-    if (modelSnapshot) {
-      S.placementModel = U.clone(snap.beforePlacementModel);
-      S.locks = U.clone(snap.locks || {});
-      if (S.syncPlacementProjection) S.syncPlacementProjection();
-      (snap.moved || []).slice().reverse().forEach(function (move) { queueReplanMove(move.taskId, move.from); });
-    } else {
-      (snap.moved || []).slice().reverse().forEach(function (move) {
-        if ((S.dayAssign[move.taskId] || '日') !== move.to) return;
-        if (move.from === '日') delete S.dayAssign[move.taskId];
-        else S.dayAssign[move.taskId] = move.from;
-        queueReplanMove(move.taskId, move.from);
-      });
-    }
-    S.snapshot = null;
-    S.replanned = false;
-    /* 撤销计入重排历史：连续撤销会累积「未改善」计数，达到阈值后重排被熔断 */
-    for (var i = S.replanHistory.length - 1; i >= 0; i--) {
-      var history = S.replanHistory[i];
-      if (history && history.undone !== true) {
-        history.undone = true;
-        history.planVersionAfterUndo = S.currentPlanVersion ? S.currentPlanVersion() : null;
-        history.undoneAt = Date.now();
-        if (history.requestId) saveReplanTrace({ id: history.requestId, tool: 'replan',
-          at: history.undoneAt, planVersion: history.planVersionAfterUndo,
-          rulesVersion: history.rulesVersion || null, status: 'undone' });
-        break;
+    var undoneEvent = null;
+    function commit() {
+      /* 立即本地反向应用：与重排前逐条一致，不重算 */
+      S.tasks = tasks.map(ZX.state.normTask);
+      if (modelSnapshot) {
+        S.placementModel = U.clone(snap.beforePlacementModel);
+        S.locks = U.clone(snap.locks || {});
+        if (S.syncPlacementProjection) S.syncPlacementProjection();
+      } else {
+        (snap.moved || []).slice().reverse().forEach(function (move) {
+          if ((S.dayAssign[move.taskId] || '日') !== move.to) return;
+          if (move.from === '日') delete S.dayAssign[move.taskId];
+          else S.dayAssign[move.taskId] = move.from;
+        });
+      }
+      S.snapshot = null;
+      S.replanned = false;
+      /* 撤销计入重排历史：连续撤销会累积「未改善」计数，达到阈值后重排被熔断 */
+      for (var i = S.replanHistory.length - 1; i >= 0; i--) {
+        var history = S.replanHistory[i];
+        if (history && history.undone !== true) {
+          history.undone = true;
+          history.planVersionAfterUndo = S.currentPlanVersion ? S.currentPlanVersion() : null;
+          history.undoneAt = Date.now();
+          if (history.requestId) undoneEvent = { id: history.requestId, tool: 'replan',
+            at: history.undoneAt, planVersion: history.planVersionAfterUndo,
+            rulesVersion: history.rulesVersion || null, status: 'undone' };
+          break;
+        }
       }
     }
-    ZX.render();
-    say('<p>已撤销。计划恢复到 <span class="mono">' + (U.tsHM(snapTs) || '此前') + '</span> 的快照，未重算，逐条一致。</p>' +
-        '<p style="color:var(--txt3);font-size:11px">重排记录保留在 replan_record，不会因为撤销而丢失。</p>', '重排 · 撤销');
-    ZX.setTab('plan');
-
-    ZX.api.queueOp({ entity: 'plan', entityId: 'replan', field: 'undone', value: true });
+    function success() {
+      if (undoneEvent) saveReplanTrace(undoneEvent);
+      (snap.moved || []).slice().reverse().forEach(function (move) { queueReplanMove(move.taskId, move.from); });
+      ZX.render();
+      say('<p>已撤销。计划恢复到 <span class="mono">' + (U.tsHM(snapTs) || '此前') + '</span> 的快照，未重算，逐条一致。</p>' +
+          '<p style="color:var(--txt3);font-size:11px">重排记录保留在 replan_record，不会因为撤销而丢失。</p>', '重排 · 撤销');
+      ZX.setTab('plan');
+      ZX.api.queueOp({ entity: 'plan', entityId: 'replan', field: 'undone', value: true });
+    }
+    function fail() {
+      say('<p>撤销未能保存，本次变更已回滚；请导出备份后重试。</p>', '重排 · 保存失败');
+    }
+    var transaction;
+    try { transaction = typeof S.transact === 'function' ? S.transact(commit) : (commit(), true); }
+    catch (e) { fail(); return; }
+    if (transaction && typeof transaction.then === 'function') transaction.then(success, fail);
+    else success();
   }
 
   ZX.flows = ZX.flows || {};

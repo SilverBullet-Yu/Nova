@@ -123,6 +123,36 @@ window.ZX = window.ZX || {};
       store.setItem(key, JSON.stringify(events.slice(-99).concat([event])));
     } catch (e) { /* 隐私模式 / 配额不足：跳过留痕 */ }
   }
+
+  var AGENT_TRACE_KEY = 'zx.agentTrace';
+  var AGENT_TRACE_FIELDS = [
+    'requestId', 'tool', 'stage', 'status', 'planVersion', 'rulesVersion', 'engineVersion',
+    'draftId', 'intent', 'errorCode', 'durationMs', 'source', 'confirmed', 'undone'
+  ];
+  function traceId(prefix) {
+    var safe = String(prefix || 'agent').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24) || 'agent';
+    return safe + '-' + randHex();
+  }
+  /* 统一脱敏追踪：白名单字段，绝不保存提示词、用户正文、任务标题或 token。 */
+  function agentTrace(event) {
+    var src = event || {};
+    var out = { id: typeof src.id === 'string' && src.id ? src.id.slice(0, 128) : traceId('agent') };
+    out.at = typeof src.at === 'number' && isFinite(src.at) ? src.at : Date.now();
+    AGENT_TRACE_FIELDS.forEach(function (key) {
+      var value = src[key];
+      if (typeof value === 'string' && value) out[key] = value.slice(0, 160);
+      else if (typeof value === 'number' && isFinite(value)) out[key] = value;
+      else if (typeof value === 'boolean') out[key] = value;
+    });
+    appendTrace(AGENT_TRACE_KEY, out);
+    return out;
+  }
+  function traceCount() {
+    try {
+      var events = JSON.parse(window.localStorage.getItem(AGENT_TRACE_KEY) || '[]');
+      return Array.isArray(events) ? events.length : 0;
+    } catch (e) { return 0; }
+  }
   /* 聚焦重放：全量重绘后把焦点放回原控件；不抛错 */
   function refocus(el) {
     if (el && el.focus) { try { el.focus(); } catch (e) { /* 忽略 */ } }
@@ -137,7 +167,7 @@ window.ZX = window.ZX || {};
      新增/删除业务字段只改此处，避免两处复制漂移。 */
   var SNAPSHOT_FIELDS = ['tasks', 'sessions', 'goal', 'feas', 'week', 'weekShift',
     'placementModel', 'dayAssign', 'locks', 'avail', 'availSource', 'notif', 'attrCounts',
-    'consecutiveZeroDays', 'interrupted', 'rescueRecord', 'replanHistory', 'replanSnapshot'];
+    'consecutiveZeroDays', 'interrupted', 'rescueRecord', 'replanHistory', 'replanSnapshot', 'memory'];
   var OPTIONAL_SNAPSHOT_FIELDS = ['buffer', 'tiredAdopted'];
 
   /* ---------- 视觉偏好：科技网格 / 辉光 / 动效 / 字号 ---------- */
@@ -191,6 +221,20 @@ window.ZX = window.ZX || {};
     return savePrefs(p);
   }
 
+  var PRIVACY_KEY = 'zx.privacy';
+  /* 云模型同意是设备级隐私设置，默认关闭，不进入业务备份。 */
+  function privacy() {
+    try {
+      var raw = JSON.parse(window.localStorage.getItem(PRIVACY_KEY) || '{}') || {};
+      return { cloudLlm: raw.cloudLlm === true };
+    } catch (e) { return { cloudLlm: false }; }
+  }
+  function setCloudLlm(enabled) {
+    var next = { cloudLlm: enabled === true };
+    try { window.localStorage.setItem(PRIVACY_KEY, JSON.stringify(next)); } catch (e) { /* 隐私模式：仅本次内存 */ }
+    return next;
+  }
+
   ZX.util = {
     SNAPSHOT_FIELDS: SNAPSHOT_FIELDS,
     OPTIONAL_SNAPSHOT_FIELDS: OPTIONAL_SNAPSHOT_FIELDS,
@@ -199,9 +243,10 @@ window.ZX = window.ZX || {};
     parseDay: parseDay, isoDay: isoDay, addDays: addDays, retime: retime, pct: pct,
     dayKey: dayKey, todayKey: todayKey,
     findById: findById, refocus: refocus, today0: today0,
-    randHex: randHex, appendTrace: appendTrace,
+    randHex: randHex, appendTrace: appendTrace, traceId: traceId, agentTrace: agentTrace, traceCount: traceCount,
     sleep: sleep, clone: clone, num: num,
-    prefs: prefs, applyPrefs: applyPrefs, togglePref: togglePref, setPref: setPref
+    prefs: prefs, applyPrefs: applyPrefs, togglePref: togglePref, setPref: setPref,
+    privacy: privacy, setCloudLlm: setCloudLlm
   };
 
 })(window.ZX);

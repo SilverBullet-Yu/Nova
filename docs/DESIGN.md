@@ -20,7 +20,7 @@
 `--line rgba(76,115,119,.2)`、`--r 18px`、`--r-lg 26px`、`--fs-body 15px`、`--lh-body 1.62`、
 `--dur .16s`、`--dur-mid .22s`、`--dur-slow .3s`、`--ease cubic-bezier(.4,0,.2,1)`、
 `--warn #f1c46b`、`--bad #f07a71`、`--ok #8FE3CF`。
-已知差异：chat 页 `--shadow-card` 仍为旧深色长影（非 chat 页为软黏土影）——修正属还债项，见 §12。
+chat 与非 chat 页的 `--shadow-card` 已统一为浅色软黏土影；移动端继续使用收敛外投影。
 **未被页签层重声明的 token**（如 `--lav/--warn/--bad/--ok/--topbar-bg/--cp-bg`）保持 `:root` 中段旧值并在全站生效（例：`--lav` 实际为暗色 #1a3931）——**引用任何 token 前先 getComputedStyle 实测，不得凭块内注释断言**。
 
 ## 2. 字体族（锁定，不得新增）
@@ -94,7 +94,7 @@
 
 - 圆角：`--r 18px`（控件/中卡）、`--r-lg 26px`（气泡/主卡）、面板字面 22px、弹层字面 28px、胶囊 999px。新组件按此对号入座，不发明新圆角。
 - 阴影配方（黏土三层 = 外彩投影 + 内暗 + 内亮）：`--shadow-card`（页内面板）、`--shadow-pop`（浮出物：弹层/toast，无 inset）。≤860 时 `--shadow-card` 收敛外投影（贴边屏防「缺影」）。
-- 已知差异（分层还债候选，未裁决不得擅改）：chat 页 `--shadow-card` 为旧深色长影；`.btn` 经多层覆盖后生效为 **16px 浅面 chip（1px 白边、无阴影）**，黏土胶囊基础规则（999px + 三层内凹）被 2222+ 层覆盖——新按钮视觉以生效值为准，改动须走 §13 流程。
+- 2026-11-30 已统一 chat 与非 chat 页按钮：默认 / primary / danger 使用 999px 黏土胶囊与三层阴影，ghost 保留透明扁平胶囊；后续新增变体须沿用同一状态矩阵，不得再以裸选择器覆盖圆角或阴影。
 
 ## 9. 动效（锁定）
 
@@ -107,7 +107,7 @@
 
 | 组件 | class | 状态与表现 |
 |---|---|---|
-| 按钮 | `.btn`（+`.ghost`/`.danger`/`.mini`） | **生效形态：16px 浅面 chip、1px 白边、无阴影**（多层覆盖后；黏土胶囊基础被压，§8 还债候选）；hover 浅染 + `--txt`；active `translateY(1px) scale(.98)`；disabled `opacity:.35`；danger 红染 hover 加深 |
+| 按钮 | `.btn`（+`.pri`/`.ghost`/`.danger`/`.mini`） | 999px 黏土胶囊；默认浅面三层阴影，primary 使用 `--ac` 与内凹高光，danger 红染三层阴影，ghost 透明扁平；hover 浅染 / 加深，active `translateY(1px) scale(.98)`，disabled `opacity:.35` |
 | 分段 | `.seg` + `button.on` | 胶囊容器内凹；`.on` = `--ac` 底 + `--ac-ink` 字 + 600；hover `--wash-hover`；`sa-seg-4` ≤640 折 2×2 |
 | 开关 | `.tg`（role=switch） | off 白黏土凹槽；on `--ac`；aria-checked 必须同步 |
 | 输入 | `.input`（+`.mono`/`.sa-bad`） | 白黏土内凹；focus 环 `--ac-a35`；`.sa-bad` 红描边；date/number 走 `.mono` |

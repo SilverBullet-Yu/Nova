@@ -10,6 +10,7 @@ window.ZX = window.ZX || {};
 
   var U = ZX.util;
   function placementModel() { return window.Rhythm && window.Rhythm.placementModel; }
+  function memoryModel() { return window.Rhythm && window.Rhythm.memoryModel; }
 
   var SUBJ = {
     '数学': { c: 'var(--m-math)' },
@@ -149,6 +150,8 @@ window.ZX = window.ZX || {};
     attrCounts: {},
     /* 环节⑦重排历史：[{at, loadDelta, undone}]——熔断计数与周报采纳率的数据源 */
     replanHistory: [],
+    /* P1 记忆候选 / 已采纳记忆；候选不是事实，采纳前不进入建议上下文 */
+    memory: [],
 
     serverSeq: 88123,
     replanRecord: null,
@@ -214,6 +217,10 @@ window.ZX = window.ZX || {};
   var unreadableOverlayRaw = null;
   var overlayWriteAttempt = null;
   var overlayVerifiedRaw = null;
+  var idbRecord = null;
+  var idbReady = null;
+  var idbWriteQueue = Promise.resolve();
+  var idbFailed = false;
   var localLoadError = null;
   var localLoadBlocked = false;
 
@@ -230,13 +237,14 @@ window.ZX = window.ZX || {};
       if (key === 'consecutiveZeroDays') value = U.num(state.consecutiveZeroDays, 0);
       if (value === undefined) {
         value = (key === 'dayAssign' || key === 'locks' || key === 'attrCounts') ? {}
-          : (key === 'consecutiveZeroDays' ? 0 : key === 'interrupted' ? false : key === 'replanHistory' ? [] : null);
+          : (key === 'consecutiveZeroDays' ? 0 : key === 'interrupted' ? false : (key === 'replanHistory' || key === 'memory') ? [] : null);
       }
       out[key] = value;
     });
     if (!state.placementModel) {
       OPTIONAL_SNAPSHOT_FIELDS.forEach(function (key) { out[key] = U.clone(state[key]); });
     }
+    if (!Array.isArray(state.memory) || state.memory.length === 0) delete out.memory;
     return out;
   }
 
@@ -258,13 +266,7 @@ window.ZX = window.ZX || {};
     var rawRead = false;
     try { previousRaw = window.localStorage.getItem(OVERLAY_KEY); rawRead = true; }
     catch (e) { /* 存储不可用时仍提供内存回滚 */ }
-    try {
-      var result = mutate();
-      if (!options || options.save !== false) {
-        if (saveOverlay() === false) throw new Error('本机保存失败，变更已回滚');
-      }
-      return result;
-    } catch (error) {
+    function rollback(error) {
       TRANSACTION_KEYS.forEach(function (key) {
         if (!Object.prototype.hasOwnProperty.call(before, key)) return;
         state[key] = before[key];
@@ -285,6 +287,20 @@ window.ZX = window.ZX || {};
       setOverlaySaveStatus(true);
       throw error;
     }
+    var result;
+    try { result = mutate(); }
+    catch (error) { rollback(error); }
+    if (!options || options.save !== false) {
+      var saved = saveOverlay();
+      if (saved && typeof saved.then === 'function') {
+        return saved.then(function (ok) {
+          if (ok) return result;
+          rollback(new Error('本机保存失败，变更已回滚'));
+        }, function (error) { rollback(error); });
+      }
+      if (saved === false) rollback(new Error('本机保存失败，变更已回滚'));
+    }
+    return result;
   };
 
   /* 启动渲染无权替用户决定“覆盖损坏数据”。只有显式导入或删除才能解除熔断。 */
@@ -307,7 +323,7 @@ window.ZX = window.ZX || {};
   }
 
   function validateOverlayShape(o) {
-    var arrayFields = ['tasks', 'sessions', 'week', 'weekShift', 'replanHistory'];
+    var arrayFields = ['tasks', 'sessions', 'week', 'weekShift', 'replanHistory', 'memory'];
     var objectFields = ['goal', 'feas', 'dayAssign', 'locks', 'attrCounts'];
     var i;
     for (i = 0; i < arrayFields.length; i++) {
@@ -316,6 +332,13 @@ window.ZX = window.ZX || {};
     }
     for (i = 0; i < objectFields.length; i++) {
       if (o[objectFields[i]] !== undefined && !isObject(o[objectFields[i]])) return false;
+    }
+    if (o.memory !== undefined) {
+      try {
+        var M = memoryModel();
+        if (M && typeof M.normalize === 'function') M.normalize(o.memory);
+        else if (!Array.isArray(o.memory)) return false;
+      } catch (e) { return false; }
     }
     if (o.avail !== undefined && o.avail !== null &&
         (!Array.isArray(o.avail) || o.avail.length !== 7 || o.avail.some(function (row) {
@@ -433,14 +456,36 @@ window.ZX = window.ZX || {};
     state.overlayUpdatedAt = overlayUpdatedAt;
   }
 
-  function saveOverlay(forceReplace, replaceRaw) {
-    overlayWriteAttempt = null;
-    overlayVerifiedRaw = null;
-    if (localLoadBlocked) {
-      setOverlaySaveStatus(true);
-      return false;
-    }
-    if (overlayConflict) {
+  function overlayStore() {
+    return ZX.localOverlayStore && typeof ZX.localOverlayStore.commit === 'function' ? ZX.localOverlayStore : null;
+  }
+
+  function initOverlayStore() {
+    var store = overlayStore();
+    if (!store || !store.available(window)) return Promise.resolve(null);
+    if (idbReady) return idbReady;
+    idbReady = store.read(window).then(function (current) {
+      if (current) { idbRecord = current; return current; }
+      var raw = window.localStorage.getItem(OVERLAY_KEY);
+      var trash = window.localStorage.getItem('zx.trash');
+      if (raw == null && trash == null) return null;
+      return store.commit(window, null, {
+        overlay: raw == null ? null : raw,
+        trash: trash == null ? null : trash
+      }).then(function (result) {
+        idbRecord = result.current;
+        return idbRecord;
+      });
+    }).catch(function () {
+      idbFailed = true;
+      idbReady = null;
+      return null;
+    });
+    return idbReady;
+  }
+
+  function prepareOverlay(forceReplace, replaceRaw) {
+    if (localLoadBlocked || overlayConflict) {
       setOverlaySaveStatus(true);
       return false;
     }
@@ -485,24 +530,233 @@ window.ZX = window.ZX || {};
         updatedAt: now,
         at: now
       }, snapshot));
-      overlayWriteAttempt = raw;
-      window.localStorage.setItem(OVERLAY_KEY, raw);
-      if (window.localStorage.getItem(OVERLAY_KEY) !== raw) throw new Error('overlay not saved');
-      overlayVerifiedRaw = raw;
-      overlayWriteAttempt = null;
-      lastOverlayRaw = raw;
-      lastPersistedBusiness = currentBusiness;
-      overlayRevision = revision;
-      overlayUpdatedAt = now;
-      state.overlayRevision = revision;
-      state.overlayUpdatedAt = now;
-      setOverlaySaveStatus(false);
-      return true;
+      return { raw: raw, currentBusiness: currentBusiness, storedRaw: storedRaw, revision: revision, now: now };
     } catch (e) {
-      /* 会话内仍可用，但必须提示刷新可能丢失；不记录错误内容或用户数据。 */
       setOverlaySaveStatus(true);
       return false;
     }
+  }
+
+  function persistOverlay(prepared) {
+    try {
+      overlayWriteAttempt = prepared.raw;
+      window.localStorage.setItem(OVERLAY_KEY, prepared.raw);
+      if (window.localStorage.getItem(OVERLAY_KEY) !== prepared.raw) throw new Error('overlay not saved');
+      overlayVerifiedRaw = prepared.raw;
+      overlayWriteAttempt = null;
+      lastOverlayRaw = prepared.raw;
+      lastPersistedBusiness = prepared.currentBusiness;
+      overlayRevision = prepared.revision;
+      overlayUpdatedAt = prepared.now;
+      state.overlayRevision = prepared.revision;
+      state.overlayUpdatedAt = prepared.now;
+      setOverlaySaveStatus(false);
+      return true;
+    } catch (e) {
+      setOverlaySaveStatus(true);
+      return false;
+    }
+  }
+
+  function saveOverlaySync(forceReplace, replaceRaw) {
+    overlayWriteAttempt = null;
+    overlayVerifiedRaw = null;
+    var prepared = prepareOverlay(forceReplace, replaceRaw);
+    return prepared ? persistOverlay(prepared) : false;
+  }
+
+  function restoreIdbOverlay(current, previousLocalRaw) {
+    idbRecord = current || null;
+    try {
+      var localRaw = window.localStorage.getItem(OVERLAY_KEY);
+      if (localRaw === undefined) localRaw = null;
+      if (localRaw === previousLocalRaw) {
+        var nextRaw = current && current.overlay !== null && current.overlay !== undefined ? current.overlay : null;
+        if (nextRaw !== localRaw) {
+          if (nextRaw === null) window.localStorage.removeItem(OVERLAY_KEY);
+          else window.localStorage.setItem(OVERLAY_KEY, nextRaw);
+        }
+      }
+    } catch (e) { /* 冲突状态仍须保留，不用旧快照覆盖外部写入 */ }
+    setOverlayConflict();
+  }
+
+  function persistCommittedOverlay(prepared, result) {
+    var current = result.current;
+    return persistOverlay({
+      raw: current.overlay,
+      currentBusiness: prepared.currentBusiness,
+      storedRaw: prepared.storedRaw,
+      revision: current.revision,
+      now: current.updatedAt
+    });
+  }
+
+  function restoreLocalOverlay(previousRaw, attemptedRaw) {
+    try {
+      var currentRaw = window.localStorage.getItem(OVERLAY_KEY);
+      if (currentRaw === undefined) currentRaw = null;
+      if (currentRaw === previousRaw) return true;
+      if (currentRaw !== attemptedRaw) return false;
+      if (previousRaw === null) window.localStorage.removeItem(OVERLAY_KEY);
+      else window.localStorage.setItem(OVERLAY_KEY, previousRaw);
+      var verified = window.localStorage.getItem(OVERLAY_KEY);
+      return (verified === undefined ? null : verified) === previousRaw;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function commitPreparedOverlay(store, expected, prepared) {
+    return store.commit(window, expected, { overlay: prepared.raw }).then(function (result) {
+      if (result.status === 'conflict') {
+        restoreIdbOverlay(result.current, prepared.storedRaw);
+        return false;
+      }
+      idbRecord = result.current;
+      if (persistCommittedOverlay(prepared, result)) return true;
+      restoreLocalOverlay(prepared.storedRaw, result.current.overlay);
+      return compensateIdbOverlay(store, result.current, expected, prepared.storedRaw);
+    });
+  }
+
+  function compensateIdbOverlay(store, committed, previousExpected, previousLocalRaw) {
+    return store.commit(window, committed, {
+      overlay: previousExpected ? previousExpected.overlay : null
+    }).then(function (result) {
+      if (result.status === 'conflict') {
+        restoreIdbOverlay(result.current, previousLocalRaw);
+        return false;
+      }
+      idbRecord = result.current;
+      return false;
+    }, function () {
+      setOverlaySaveStatus(true);
+      return false;
+    });
+  }
+
+  function saveOverlayAtomic(forceReplace, replaceRaw, forceWrite) {
+    var operation = idbWriteQueue.then(function () {
+      return initOverlayStore().then(function (record) {
+        if (!record && idbFailed) { setOverlaySaveStatus(true); return false; }
+        var expected = idbRecord || record;
+        var expectedOverlay = expected ? expected.overlay : null;
+        var localRaw = window.localStorage.getItem(OVERLAY_KEY);
+        if (localRaw === undefined) localRaw = null;
+        if (!forceWrite && expected && expected.overlay === localRaw && expected.overlay !== null && expected.overlay !== undefined) {
+          try {
+            var unchanged = JSON.parse(expected.overlay);
+            if (isObject(unchanged) && unchanged.version === OVERLAY_VERSION && businessJson(unchanged) === businessJson(snapshotFromState())) {
+              acceptOverlayMetadata(localRaw, unchanged);
+              setOverlaySaveStatus(false);
+              return true;
+            }
+          } catch (e) { /* 业务或元数据变化时继续正常提交 */ }
+        }
+        if (expectedOverlay !== localRaw && expectedOverlay !== null && expectedOverlay !== undefined) {
+          try {
+            var committed = JSON.parse(expectedOverlay);
+            if (isObject(committed) && businessJson(committed) === businessJson(snapshotFromState())) {
+              return persistOverlay({ raw: expectedOverlay, currentBusiness: businessJson(snapshotFromState()),
+                storedRaw: localRaw, revision: expected.revision, now: expected.updatedAt });
+            }
+          } catch (e) { /* 继续走冲突或重新提交 */ }
+        }
+        var prepared = prepareOverlay(forceReplace, replaceRaw);
+        if (!prepared) return false;
+        if (expectedOverlay !== prepared.storedRaw) {
+          var latestStore = overlayStore();
+          return latestStore.read(window).then(function (latest) {
+            if (!latest && !expected) {
+              setOverlayConflict();
+              return false;
+            }
+            var current = latest || expected;
+            var canConverge = false;
+            try {
+              var latestBusiness = businessJson(JSON.parse(current.overlay));
+              var localBusiness = businessJson(JSON.parse(prepared.storedRaw));
+              canConverge = latestBusiness === localBusiness && latestBusiness === lastPersistedBusiness;
+            } catch (e) { /* 业务不一致时保持冲突保护 */ }
+            if (!canConverge) {
+              restoreIdbOverlay(current, prepared.storedRaw);
+              return false;
+            }
+            idbRecord = current;
+            return commitPreparedOverlay(overlayStore(), current, prepared);
+          });
+        }
+        return commitPreparedOverlay(overlayStore(), expected, prepared);
+      });
+    }).catch(function () {
+      setOverlaySaveStatus(true);
+      return false;
+    });
+    idbWriteQueue = operation.catch(function () {});
+    return operation;
+  }
+
+  function saveOverlay(forceReplace, replaceRaw, forceWrite) {
+    overlayWriteAttempt = null;
+    overlayVerifiedRaw = null;
+    var store = overlayStore();
+    if (store && store.available(window)) return saveOverlayAtomic(forceReplace, replaceRaw, forceWrite);
+    return saveOverlaySync(forceReplace, replaceRaw);
+  }
+
+  function writeTrashRaw(raw) {
+    if (raw === null) window.localStorage.removeItem('zx.trash');
+    else window.localStorage.setItem('zx.trash', raw);
+    var verified = window.localStorage.getItem('zx.trash');
+    return (verified === undefined ? null : verified) === raw;
+  }
+
+  function commitTrash(raw) {
+    if (raw !== null && typeof raw !== 'string') return Promise.resolve(false);
+    var operation = idbWriteQueue.then(function () {
+      return initOverlayStore().then(function (record) {
+        if (!record && idbFailed) return false;
+        var expected = idbRecord || record;
+        var localRaw = window.localStorage.getItem('zx.trash');
+        if (localRaw === undefined) localRaw = null;
+        if (expected && expected.trash !== localRaw) {
+          setOverlayConflict();
+          return false;
+        }
+        var store = overlayStore();
+        if (!store || !store.available(window)) {
+          try { return writeTrashRaw(raw); }
+          catch (e) { setOverlaySaveStatus(true); return false; }
+        }
+        return store.commit(window, expected, { trash: raw }).then(function (result) {
+          if (result.status === 'conflict') {
+            idbRecord = result.current;
+            setOverlayConflict();
+            return false;
+          }
+          idbRecord = result.current;
+          try {
+            if (writeTrashRaw(raw)) return true;
+            throw new Error('trash not saved');
+          } catch (e) {
+            setOverlaySaveStatus(true);
+            return store.commit(window, result.current, {
+              trash: expected ? expected.trash : null
+            }).then(function (rollback) {
+              if (rollback.status === 'committed') idbRecord = rollback.current;
+              else setOverlayConflict();
+              return false;
+            }, function () { return false; });
+          }
+        });
+      });
+    }).catch(function () {
+      setOverlaySaveStatus(true);
+      return false;
+    });
+    idbWriteQueue = operation.catch(function () {});
+    return operation;
   }
 
   function canDropOverlay() {
@@ -516,7 +770,26 @@ window.ZX = window.ZX || {};
     }
   }
 
-  function dropOverlay() {
+  function finishDropOverlay() {
+    lastOverlayRaw = null;
+    lastPersistedBusiness = null;
+    overlayRevision = 0;
+    overlayUpdatedAt = 0;
+    state.overlayRevision = 0;
+    state.overlayUpdatedAt = 0;
+    clearLocalLoadFailure();
+    setOverlaySaveStatus(false);
+    if (ZX.api && ZX.api.invalidatePendingSync) ZX.api.invalidatePendingSync();
+    /* 旧队列与待复核计划只隔离、不删除，避免破坏独立审查要求保留的原字节。 */
+    try { window.localStorage.removeItem('zx.replanTrace'); } catch (e) { /* 忽略 */ }
+    try { window.localStorage.removeItem('zx.scheduleTrace'); } catch (e) { /* 忽略 */ }
+    try { window.localStorage.removeItem('zx.executionTrace'); } catch (e) { /* 忽略 */ }
+    try { window.localStorage.removeItem('zx.syncTrace'); } catch (e) { /* 忽略 */ }
+    try { window.localStorage.removeItem('zx.agentTrace'); } catch (e) { /* 忽略 */ }
+    return true;
+  }
+
+  function dropOverlaySync() {
     if (overlayConflict) return false;
     try {
       var storedRaw = window.localStorage.getItem(OVERLAY_KEY);
@@ -533,21 +806,59 @@ window.ZX = window.ZX || {};
       setOverlaySaveStatus(true);
       return absent ? 'unverified' : false;
     }
-    lastOverlayRaw = null;
-    lastPersistedBusiness = null;
-    overlayRevision = 0;
-    overlayUpdatedAt = 0;
-    state.overlayRevision = 0;
-    state.overlayUpdatedAt = 0;
-    clearLocalLoadFailure();
-    setOverlaySaveStatus(false);
-    if (ZX.api && ZX.api.invalidatePendingSync) ZX.api.invalidatePendingSync();
-    /* 旧队列与待复核计划只隔离、不删除，避免破坏独立审查要求保留的原字节。 */
-    try { window.localStorage.removeItem('zx.replanTrace'); } catch (e) { /* 忽略 */ }
-    try { window.localStorage.removeItem('zx.scheduleTrace'); } catch (e) { /* 忽略 */ }
-    try { window.localStorage.removeItem('zx.executionTrace'); } catch (e) { /* 忽略 */ }
-    try { window.localStorage.removeItem('zx.syncTrace'); } catch (e) { /* 忽略 */ }
-    return true;
+    return finishDropOverlay();
+  }
+
+  function dropOverlayAtomic() {
+    var operation = idbWriteQueue.then(function () {
+      return initOverlayStore().then(function (record) {
+        if (!record) {
+          if (idbFailed) { setOverlaySaveStatus(true); return false; }
+          return dropOverlaySync();
+        }
+        if (overlayConflict) return false;
+        var expected = idbRecord || record;
+        var storedRaw = window.localStorage.getItem(OVERLAY_KEY);
+        if (storedRaw === undefined) storedRaw = null;
+        var canReplaceUnreadable = localLoadBlocked && unreadableOverlayRaw !== null && storedRaw === unreadableOverlayRaw;
+        if (!canReplaceUnreadable && (storedRaw !== lastOverlayRaw || expected.overlay !== storedRaw)) {
+          restoreIdbOverlay(expected, storedRaw);
+          return false;
+        }
+        var store = overlayStore();
+        return store.commit(window, expected, { overlay: null }).then(function (result) {
+          if (result.status === 'conflict') {
+            restoreIdbOverlay(result.current, storedRaw);
+            return false;
+          }
+          idbRecord = result.current;
+          try {
+            var currentRaw = window.localStorage.getItem(OVERLAY_KEY);
+            if (currentRaw !== storedRaw) {
+              setOverlayConflict();
+              return false;
+            }
+            window.localStorage.removeItem(OVERLAY_KEY);
+            if (window.localStorage.getItem(OVERLAY_KEY) != null) throw new Error('overlay not removed');
+          } catch (e) {
+            setOverlaySaveStatus(true);
+            return 'unverified';
+          }
+          return finishDropOverlay();
+        });
+      });
+    }).catch(function () {
+      setOverlaySaveStatus(true);
+      return false;
+    });
+    idbWriteQueue = operation.catch(function () {});
+    return operation;
+  }
+
+  function dropOverlay() {
+    var store = overlayStore();
+    if (store && store.available(window)) return dropOverlayAtomic();
+    return dropOverlaySync();
   }
 
   /* 启动时是否已加载本机 overlay；本地主数据不采纳服务端业务状态。 */
@@ -586,6 +897,12 @@ window.ZX = window.ZX || {};
     if (typeof o.interrupted === 'boolean') state.interrupted = o.interrupted;
     if (o.rescueRecord === null || isObject(o.rescueRecord)) state.rescueRecord = o.rescueRecord;
     if (Array.isArray(o.replanHistory)) state.replanHistory = o.replanHistory;
+    if (Array.isArray(o.memory)) {
+      var M = memoryModel();
+      state.memory = M && typeof M.normalize === 'function' ? M.normalize(o.memory) : o.memory;
+    } else if (o.memory === undefined) {
+      state.memory = [];
+    }
     if (Object.prototype.hasOwnProperty.call(o, 'replanSnapshot')) {
       var snap = o.replanSnapshot;
       state.snapshot = isObject(snap) && Array.isArray(snap.tasks) ? snap : null;
@@ -633,7 +950,7 @@ window.ZX = window.ZX || {};
       return false;
     }
     if (v >= 3 && (typeof o.planVersion !== 'string' || !o.planVersion ||
-        SNAPSHOT_FIELDS.some(function (key) { return !Object.prototype.hasOwnProperty.call(o, key); }))) {
+        SNAPSHOT_FIELDS.some(function (key) { return key !== 'memory' && !Object.prototype.hasOwnProperty.call(o, key); }))) {
       setLocalLoadFailure('invalid', '本地 v3 业务快照字段不完整');
       return false;
     }
@@ -672,18 +989,22 @@ window.ZX = window.ZX || {};
     ensurePlacementWindow();
     state.syncPlacementProjection();
     clearLocalLoadFailure();
-    var saved = saveOverlay(replaceUnreadable, unreadableOverlayRaw);
-    if (!saved) {
-      applyBusinessOverlay(previousSnapshot);
-      localLoadError = previousError;
-      localLoadBlocked = previousBlocked;
-      state.localLoadFailed = previousBlocked;
-      state.localLoadError = previousError;
-      setOverlaySaveStatus(true);
-    } else {
-      bootOverlayLoaded = true;
+    function finish(ok) {
+      if (!ok) {
+        applyBusinessOverlay(previousSnapshot);
+        localLoadError = previousError;
+        localLoadBlocked = previousBlocked;
+        state.localLoadFailed = previousBlocked;
+        state.localLoadError = previousError;
+        setOverlaySaveStatus(true);
+      } else {
+        bootOverlayLoaded = true;
+      }
+      return ok;
     }
-    return saved;
+    var saved = saveOverlay(replaceUnreadable, unreadableOverlayRaw);
+    if (saved && typeof saved.then === 'function') return saved.then(finish);
+    return finish(saved);
   }
 
   function restorePlanVersion(value) {
@@ -699,15 +1020,24 @@ window.ZX = window.ZX || {};
   if (typeof window.addEventListener === 'function') {
     window.addEventListener('storage', function (event) {
       if (event.key !== OVERLAY_KEY || event.newValue === lastOverlayRaw) return;
-      var currentBusiness = businessJson(snapshotFromState());
-      if (currentBusiness !== lastPersistedBusiness || event.newValue === null) {
+      if (event.newValue === null) {
         setOverlayConflict();
         return;
       }
+      var currentBusiness = businessJson(snapshotFromState());
       try {
         var stored = JSON.parse(event.newValue);
-        if (!isObject(stored) || businessJson(stored) !== lastPersistedBusiness ||
-            typeof stored.revision !== 'number' || !Number.isInteger(stored.revision) || stored.revision < 0) {
+        if (!isObject(stored) || typeof stored.revision !== 'number' || !Number.isInteger(stored.revision) || stored.revision < 0) {
+          setOverlayConflict();
+          return;
+        }
+        var incomingBusiness = businessJson(stored);
+        if (incomingBusiness === currentBusiness) {
+          acceptOverlayMetadata(event.newValue, stored);
+          lastPersistedBusiness = currentBusiness;
+          return;
+        }
+        if (currentBusiness !== lastPersistedBusiness || incomingBusiness !== lastPersistedBusiness) {
           setOverlayConflict();
           return;
         }
@@ -717,6 +1047,23 @@ window.ZX = window.ZX || {};
       }
     });
   }
+
+  initOverlayStore().then(function (record) {
+    if (!record || localLoadBlocked || (idbRecord && idbRecord !== record)) return;
+    var localRaw = window.localStorage.getItem(OVERLAY_KEY);
+    if (localRaw === undefined) localRaw = null;
+    if (record.overlay === localRaw) return;
+    if (lastPersistedBusiness !== null && businessJson(snapshotFromState()) !== lastPersistedBusiness) {
+      return;
+    }
+    try {
+      if (record.overlay === null) window.localStorage.removeItem(OVERLAY_KEY);
+      else window.localStorage.setItem(OVERLAY_KEY, record.overlay);
+      applyOverlay();
+    } catch (e) {
+      setOverlayConflict();
+    }
+  });
 
   /* ---------- 派生计算 ----------
      计划 / 已投入 / 剩余 / 达成率的统一口径在 flows/exec.metrics（过滤 skipped）；
@@ -974,6 +1321,8 @@ window.ZX = window.ZX || {};
   ZX.state.applySnapshot = applyBusinessOverlay;
   ZX.state.getInstallId = getInstallId;
   ZX.state.commitSnapshot = commitSnapshot;
+  ZX.state.commitTrash = commitTrash;
+  ZX.state.flushOverlayWrites = function () { return idbWriteQueue; };
   ZX.state.restorePlanVersion = restorePlanVersion;
   ZX.state.ensurePlacementWindow = ensurePlacementWindow;
   ZX.state.expireDeferredTasks = expireDeferredTasks;

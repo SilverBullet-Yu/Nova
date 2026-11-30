@@ -15,7 +15,11 @@ const H = require('./helpers');
 
 function makeClock(sandbox, clock) {
   clock = clock || {};
-  if (!Number.isFinite(clock.ms)) clock.ms = Date.now();
+  if (!Number.isFinite(clock.ms)) {
+    const noon = new Date();
+    noon.setHours(12, 0, 0, 0);
+    clock.ms = noon.getTime();
+  }
   class FixedDate extends Date {
     constructor(...args) { args.length ? super(...args) : super(clock.ms); }
   }

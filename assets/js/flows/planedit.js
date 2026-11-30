@@ -55,6 +55,17 @@ window.ZX = window.ZX || {};
     return typeof ZX.state.transact === 'function' ? ZX.state.transact(mutate) : mutate();
   }
 
+  function settleState(mutate, onSuccess, onError) {
+    var result;
+    try { result = commitState(mutate); }
+    catch (e) { if (onError) onError(e); return false; }
+    if (result && typeof result.then === 'function') {
+      return result.then(function () { if (onSuccess) onSuccess(); return true; }, function (error) { if (onError) onError(error); return false; });
+    }
+    if (onSuccess) onSuccess();
+    return true;
+  }
+
   function currentSegments(model, taskId) {
     var P = placementApi();
     return P && model ? P.taskSegments(model, taskId) : [];
@@ -379,59 +390,52 @@ window.ZX = window.ZX || {};
       var target = summary.days.filter(function (item) { return item.date === p.date; })[0];
       var totalCapacity = target.capacityMin + target.bufferCapacityMin;
       /* 只有共享模型成功返回候选模型后才提交；随后统一刷新 week/dayAssign/buffer。 */
-      try {
-        commitState(function () {
-          S.placementModel = p.model;
-          S.syncPlacementProjection();
-          syncBuffer(S.placementModel);
-        });
-      } catch (e) {
-        ZX.ui.toast('改期未能保存，当前计划已回滚', 'warn');
-        return false;
-      }
-      ZX.render({ skipOverlaySave: true });
       var cost = p.bufferUsedMin > 0
         ? '本次使用弹性 ' + p.bufferUsedMin + ' 分钟，代价是抗中断余量减少，再遇突发只能压缩或顺延。'
         : '弹性占用会减少抗中断余量，再遇突发只能压缩或顺延。';
-      ZX.ui.toast('已移到' + DAY_CN[weekdayOf(p.date)] + ' ' + p.date.slice(5).replace('-', '.') +
-        ' · 普通已用 ' + p.normalUsedMin + '/' + target.capacityMin + ' 分钟' +
-        ' · 弹性已用 ' + p.bufferUsedMin + '/' + target.bufferCapacityMin + ' 分钟' +
-        ' · 总容量 ' + totalCapacity + ' 分钟。' + cost, 'ok');
-      ZX.api.queueOp({ entity: 'plan', entityId: 'dayAssign', field: 'moved', value: { taskId: id, date: p.date, day: weekdayOf(p.date) } });
-      return true;
-    }
-    try {
-      commitState(function () {
-        if (day === ORIGIN) delete S.dayAssign[id];
-        else S.dayAssign[id] = day;
+      return settleState(function () {
+        S.placementModel = p.model;
+        S.syncPlacementProjection();
+        syncBuffer(S.placementModel);
+      }, function () {
+        ZX.render({ skipOverlaySave: true });
+        ZX.ui.toast('已移到' + DAY_CN[weekdayOf(p.date)] + ' ' + p.date.slice(5).replace('-', '.') +
+          ' · 普通已用 ' + p.normalUsedMin + '/' + target.capacityMin + ' 分钟' +
+          ' · 弹性已用 ' + p.bufferUsedMin + '/' + target.bufferCapacityMin + ' 分钟' +
+          ' · 总容量 ' + totalCapacity + ' 分钟。' + cost, 'ok');
+        ZX.api.queueOp({ entity: 'plan', entityId: 'dayAssign', field: 'moved', value: { taskId: id, date: p.date, day: weekdayOf(p.date) } });
+      }, function () {
+        ZX.ui.toast('改期未能保存，当前计划已回滚', 'warn');
       });
-    } catch (e) {
-      ZX.ui.toast('改期未能保存，当前计划已回滚', 'warn');
-      return false;
     }
-    ZX.render({ skipOverlaySave: true });
-    ZX.ui.toast('已移到' + DAY_CN[day] + ' · 当日 ' + p.load + ' / ' + p.cap + ' 分钟', 'ok');
-    ZX.api.queueOp({ entity: 'plan', entityId: 'dayAssign', field: 'moved', value: { taskId: id, day: day } });
-    return true;
+    return settleState(function () {
+      if (day === ORIGIN) delete S.dayAssign[id];
+      else S.dayAssign[id] = day;
+    }, function () {
+      ZX.render({ skipOverlaySave: true });
+      ZX.ui.toast('已移到' + DAY_CN[day] + ' · 当日 ' + p.load + ' / ' + p.cap + ' 分钟', 'ok');
+      ZX.api.queueOp({ entity: 'plan', entityId: 'dayAssign', field: 'moved', value: { taskId: id, day: day } });
+    }, function () {
+      ZX.ui.toast('改期未能保存，当前计划已回滚', 'warn');
+    });
   }
 
   function toggleLock(id) {
     var S = ZX.state;
     var on = !!S.locks[id];
-    try {
-      commitState(function () {
-        if (on) delete S.locks[id];
-        else S.locks[id] = true;
-      });
-    } catch (e) {
+    return settleState(function () {
+      if (on) delete S.locks[id];
+      else S.locks[id] = true;
+    }, function () {
+      ZX.render({ skipOverlaySave: true });
+      /* 重绘会重建按钮，焦点按 data-pe-lock 重放，键盘连续操作不丢位置 */
+      U.refocus(document.querySelector('[data-pe-lock="' + id + '"]'));
+      ZX.ui.toast(on ? '已解锁 · 重排会重新考虑这一块' : '已锁定 · 重排不会改动', on ? '' : 'ok');
+      ZX.api.queueOp({ entity: 'plan', entityId: id, field: 'locked', value: !on });
+    }, function () {
       ZX.ui.toast('锁定状态未能保存，当前计划已回滚', 'warn');
       return false;
-    }
-    ZX.render({ skipOverlaySave: true });
-    /* 重绘会重建按钮，焦点按 data-pe-lock 重放，键盘连续操作不丢位置 */
-    U.refocus(document.querySelector('[data-pe-lock="' + id + '"]'));
-    ZX.ui.toast(on ? '已解锁 · 重排会重新考虑这一块' : '已锁定 · 重排不会改动', on ? '' : 'ok');
-    ZX.api.queueOp({ entity: 'plan', entityId: id, field: 'locked', value: !on });
+    });
   }
 
   /* ---------- 逐条否决 ---------- */
@@ -527,43 +531,41 @@ window.ZX = window.ZX || {};
     }
     if (isVetoed(taskId, op)) { if (btn) markRow(btn); return true; }
 
-    try {
-      commitState(function () {
-        if (S.placementModel && (op === 'compress' || op === 'defer')) {
-          var restored = restorePlacementForVeto(taskId, op);
-          if (!restored.ok) throw new Error(restored.message);
-          S.placementModel = restored.model;
-          var index = S.tasks.findIndex(function (task) { return task.id === taskId; });
-          if (index < 0) throw new Error('无法否决：当前任务不存在');
-          if (restored.task) S.tasks[index] = restored.task;
-          S.syncPlacementProjection();
-          syncBuffer(S.placementModel);
-        } else if (op === 'compress') {
-          var snap = (S.snapshot && Array.isArray(S.snapshot.tasks)) ? S.snapshot.tasks : [];
-          var orig = null, i;
-          for (i = 0; i < snap.length; i++) if (snap[i].id === taskId) { orig = snap[i]; break; }
-          var cur = findTask(taskId);
-          if (orig && cur) {
-            cur.est = U.num(orig.est, cur.est);
-            delete cur.compressed;
-            delete cur.degraded;
-            if (orig.degraded) cur.degraded = orig.degraded;
-          }
+    return settleState(function () {
+      if (S.placementModel && (op === 'compress' || op === 'defer')) {
+        var restored = restorePlacementForVeto(taskId, op);
+        if (!restored.ok) throw new Error(restored.message);
+        S.placementModel = restored.model;
+        var index = S.tasks.findIndex(function (task) { return task.id === taskId; });
+        if (index < 0) throw new Error('无法否决：当前任务不存在');
+        if (restored.task) S.tasks[index] = restored.task;
+        S.syncPlacementProjection();
+        syncBuffer(S.placementModel);
+      } else if (op === 'compress') {
+        var snap = (S.snapshot && Array.isArray(S.snapshot.tasks)) ? S.snapshot.tasks : [];
+        var orig = null, i;
+        for (i = 0; i < snap.length; i++) if (snap[i].id === taskId) { orig = snap[i]; break; }
+        var cur = findTask(taskId);
+        if (orig && cur) {
+          cur.est = U.num(orig.est, cur.est);
+          delete cur.compressed;
+          delete cur.degraded;
+          if (orig.degraded) cur.degraded = orig.degraded;
         }
-        if (!Array.isArray(rec.vetoed)) rec.vetoed = [];
-        rec.vetoed.push({ taskId: taskId, op: op, at: Date.now() });
-      });
-    } catch (e) {
-      ZX.ui.toast(e.message || '否决未能保存，当前计划已回滚', 'warn');
+      }
+      if (!Array.isArray(rec.vetoed)) rec.vetoed = [];
+      rec.vetoed.push({ taskId: taskId, op: op, at: Date.now() });
+    }, function () {
+      ZX.api.queueOp({ entity: 'plan', entityId: 'replan', field: 'vetoed', value: { taskId: taskId } });
+      if (btn) markRow(btn);
+      if (S.tab === 'plan') ZX.render({ skipOverlaySave: true });
+      ZX.ui.toast(S.placementModel
+        ? (op === 'compress' ? '已否决这条压缩 · 仅该任务工时与落点已恢复' : '已否决这条顺延 · 仅该任务落点已恢复，其余变更保留')
+        : (op === 'compress' ? '已否决这条压缩 · 工时已恢复' : '已否决这条顺延 · 其余变更保留'), 'ok');
+    }, function (error) {
+      ZX.ui.toast(error && error.message || '否决未能保存，当前计划已回滚', 'warn');
       return false;
-    }
-    ZX.api.queueOp({ entity: 'plan', entityId: 'replan', field: 'vetoed', value: { taskId: taskId } });
-    if (btn) markRow(btn);
-    if (S.tab === 'plan') ZX.render({ skipOverlaySave: true });
-    ZX.ui.toast(S.placementModel
-      ? (op === 'compress' ? '已否决这条压缩 · 仅该任务工时与落点已恢复' : '已否决这条顺延 · 仅该任务落点已恢复，其余变更保留')
-      : (op === 'compress' ? '已否决这条压缩 · 工时已恢复' : '已否决这条顺延 · 其余变更保留'), 'ok');
-    return true;
+    });
   }
 
   /* ---------- 事件 ---------- */

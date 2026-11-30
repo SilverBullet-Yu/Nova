@@ -162,8 +162,9 @@ window.ZX = window.ZX || {};
     /* 渲染即持久化：任何状态变更后都会走到这里，统一落本地 overlay
        （新目标 / 记录 / 跳过 / 补录跨刷新存活；见 state.js 顶部注释） */
     if (!(options && options.skipOverlaySave) && ZX.state.saveOverlay) {
-      ZX.state.saveOverlay();
+      return ZX.state.saveOverlay();
     }
+    return true;
   };
 
   ZX.setTab = function (id, options) {
@@ -221,11 +222,15 @@ window.ZX = window.ZX || {};
     /* Stage D */
     if (act === 'avail') { ZX.flows.settings.toggle(b.dataset.day, b.dataset.slot); return; }
     if (act === 'avail-bulk') { ZX.flows.settings.bulk(b.dataset.kind); return; }
+    if (act === 'edit-goal') { ZX.flows.settings.editGoal(); return; }
+    if (act === 'edit-availability') { ZX.flows.settings.focusAvailability(); return; }
+    if (act === 'edit-timezone') { ZX.flows.settings.editTimezone(); return; }
     if (act === 'export') { ZX.flows.settings.exportCsv(); return; }
     if (act === 'remove-goal') { ZX.flows.settings.confirmRemoveGoal(); return; }
     if (act === 'wipe') { ZX.flows.settings.confirmWipe(); return; }
     if (act === 'trash-restore') { ZX.flows.settings.restore(); return; }
     if (act === 'font') { ZX.flows.settings.setFont(b.dataset.v); return; }
+    if (act === 'llm-consent') { ZX.flows.settings.toggleCloudLlm(); return; }
   });
 
   /* ---------- 发送管线（输入框提交与快捷语句共用） ---------- */

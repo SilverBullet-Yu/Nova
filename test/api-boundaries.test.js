@@ -12,16 +12,17 @@ function deferred() {
   const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
 }
-function fixture(fetch, authenticated = true) {
+function fixture(fetch, authenticated = true, cloudLlm = true) {
   const disk = new Map();
   const timers = new Map();
   const calls = [];
   let id = 0;
   if (authenticated) disk.set('zx.auth_token', JSON.stringify({ token: 'stub-token' }));
+  disk.set('zx.privacy', JSON.stringify({ cloudLlm }));
   const window = {
     location: { protocol: 'http:', origin: 'http://stub.invalid' },
     localStorage: { getItem: k => disk.get(k), setItem: (k, v) => disk.set(k, v), removeItem: k => disk.delete(k) },
-    ZX: { util: { randHex: () => 'stub', appendTrace() {} }, state: { serverSeq: 0 } }
+    ZX: { util: { randHex: () => 'stub', appendTrace() {}, privacy: () => ({ cloudLlm: JSON.parse(disk.get('zx.privacy')).cloudLlm === true }) }, state: { serverSeq: 0 } }
   };
   vm.runInNewContext(source, {
     window, AbortController,
@@ -98,6 +99,20 @@ test('非 2xx 保留 HTTP status 和结构 error.code（含鉴权和 LLM）', as
     assert.equal(f.api.isOnline(), true);
     assert.equal(f.timers.size, 0);
   }
+});
+
+test('云模型同意关闭时 LLM 请求在联网前拒绝，不签发凭证也不启动计时器', async () => {
+  const f = fixture(() => { throw new Error('must not fetch'); }, false, false);
+  for (const call of [
+    () => f.api.llmClarify({ messages: [] }),
+    () => f.api.llmAnalyze({ profile: {} }),
+    () => f.api.llmRoute({ text: 'hi', catalog: [] })
+  ]) {
+    await assert.rejects(call(), error => error.code === 'LLM_CONSENT_REQUIRED');
+  }
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.timers.size, 0);
+  assert.equal(f.disk.has('zx.auth_token'), false);
 });
 
 test('错误正文读取也受超时保护，HTTP 状态不丢失', async () => {

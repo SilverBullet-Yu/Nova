@@ -41,12 +41,12 @@
 `index.html` 当前顺序（以实际引用清单为准，改动前确认依赖）：
 
 1. head 内联脚本先读取首帧偏好（`grid` / `glow` / `motion` / `font`），随后加载 `assets/css/app.css`。
-2. 共享层：`shared/data/seed.js` → `shared/placement-model.js` → `assets/js/rhythm.build.js`。
+2. 共享层：`shared/data/seed.js` → `shared/placement-model.js` → `shared/local-overlay-store.js` → `shared/memory-model.js` → `assets/js/rhythm.build.js`。
 3. vendor：`assets/vendor/three.min.js` → `assets/vendor/three-css3d.js`。
 4. GL 模块：`assets/js/gl/engine.js` → `background.js` → `nav.js` → `mascot3d.js` → `stage.js`（后四项同属 `assets/js/gl/`）。此时注册模块，实际初始化在 `main.js` 完成 DOM 启动之后。
 5. 业务基础：`assets/js/mascot-inline.js` → `util.js` → `ui.js` → `api.js` → `engine.js` → `state.js`（后五项同属 `assets/js/`）。
 6. 视图：`assets/js/views/today.js` → `plan.js` → `data.js` → `me.js`（同目录）。
-7. 工作流：`shared/workflow.js` → `assets/js/assistant.js` → `assets/js/flows/replan.js` → `clarify.js` → `goal.js` → `rescue.js` → `exec.js` → `planedit.js` → `settings.js` → `agent-tools.js`（后七项同属 `assets/js/flows/`）。
+7. 工作流：`shared/workflow.js` → `assets/js/assistant.js` → `assets/js/flows/replan.js` → `clarify.js` → `goal.js` → `rescue.js` → `exec.js` → `planedit.js` → `settings.js` → `agent-tools.js` → `memory.js`（后八项同属 `assets/js/flows/`）。
 8. 首页摘要：`assets/js/home-summary.js`——启动锚点（正在计时 / 现在时段 / 下一个）与今日任务时间速览；统计数字只在今日页 KPI 与数据页展示，摘要卡不重复 `exec.metrics()` 的同一组数字。
 9. 装配：`assets/js/main.js`；仅当 `data-gl3d="on"` 且 `window.ZX_GL` 存在时调用 GL 初始化。
 
@@ -54,14 +54,15 @@
 
 | 模块 | 挂载点 | 职责 | 关键常量 |
 |---|---|---|---|
-| `replan.js` | `ZX.flows.replan` | 重排域：四级重排预览（后端优先 → 本地引擎）、本机草案生命周期（`shared/workflow.js`）、本机确认、快照撤销；留痕 `zx.replanTrace`；服务端 `draftId` 不参与业务确认；`replanFlow` / `confirmReplan` / `undoReplan` 由意图路由与 `data-act` 委托消费 | `REPLAN_RULES_VERSION` `nova-replan-p0-1`；24h 重跑去重窗口 |
+| `replan.js` | `ZX.flows.replan` | 重排域：四级重排预览（后端优先 → 本地引擎）、本机草案生命周期（`shared/workflow.js`）、本机确认、快照撤销；预览卡展示 diff、负载、锁定/弹性约束、局部修复范围、未变更任务保持原落点、规则版本与草案 ID；留痕 `zx.replanTrace`；服务端 `draftId` 不参与业务确认；`replanFlow` / `confirmReplan` / `undoReplan` 由意图路由与 `data-act` 委托消费 | `REPLAN_RULES_VERSION` `nova-replan-p0-1`；24h 重跑去重窗口 |
 | `clarify.js` | `ZX.flows.clarify` | LLM 多轮需求澄清与拆解建议；失败时降级到目标表单，排程仍由共享引擎完成；排程失败保留建议并提供 revision/planVersion 绑定重试 | 配置与边界见 `HANDOFF.md` |
 | `goal.js` | `ZX.flows.goal` | 新建目标：设定 → 可行性 →（R<0.70 校准）→ 拆解草案 → 确认生效；生效后走 `ZX.engine.schedule` 排程 | `BASE_HOURS` 考研 913 / 考公 660 / 项目导学 520；`BASE_COEF` 零基础 1.30 / 一轮 1.00 / 二轮 0.75 / 多战 0.60；`DISCOUNT` 0.85；`GATE` 0.70；`TARGET_R` 0.90；`MIN_EST` 15；`MAX_EST` 240；`STEP` 15；`OVER_RATIO` 1.15；`AMP_LIMIT` 0.30 |
 | `rescue.js` | `ZX.flows.rescue` | 真实连续无记录天数识别、中断横幅（`notif.rescue` 显式为 false 时隐藏横幅；挽救入口与恢复反馈不受开关影响）、三步挽救（压缩 / 顺延 / 降级）与独立只读演示预览 | `THRESHOLD` 3 天；`DEMO_ZERO_DAYS` 4；`COMPRESS_RATE` 0.40；`MIN_EST` 15；`DEFER_DAYS` 7；`DOWN_POINTS` 30 |
 | `exec.js` | `ZX.flows.exec` | 执行记录：暂停 / 继续、部分完成、跳过与恢复、补录；`metrics()` 是全站 KPI 唯一口径；`streakDays()` 连续有记录天数（正向锚点：今天没记录不打断、从昨天起算，无记录返回 0） | `PCTS` 25 / 50 / 75 / 100；`FEELS` 顺利 / 吃力 / 分心 / 疲惫；`REASONS` 临时有事 / 状态不好 / 任务过难 / 其他；`MIN_EST` 15 |
 | `planedit.js` | `ZX.flows.planedit` | 计划页日程块：v3 按具体日期/分段拖拽、普通/弹性容量校验、锁定与逐条否决；legacy 保留 `dayAssign` 星期模式 | v3 使用 `placementModel.days`；legacy 使用 `DAYS`/`ORIGIN` 与 `dailyCapMin` |
 | `settings.js` | `ZX.flows.settings` | 可用时段 7×4 网格、批量操作、CSV 导出、`nova-backup` v1 完整 JSON 导出 / 校验导入、覆盖前 7 天 trash、删除全部数据（7 天可恢复）、字号 | `SLOTS` 08–12 / 12–18 / 18–22 / 22–24；`SLOT_H` 4 / 6 / 4 / 0；`TTL` 7 天；备份不含 token / 旧队列 |
-| `agent-tools.js` | `ZX.flows.agentTools` | 受限工具目录与语义路由（PRD P0）：关键词未命中时经 `/api/llm/route` 将自然语言映射到白名单意图（`SEMANTIC_NAMES` 9 项）；目录由 `assistant.js` INTENTS 的 `name/desc/examples` 生成并剥掉执行体；确认/撤销/演示入口有意不在目录内；未配置（E5010）/ 失败 / unknown 一律回落关键词兜底，旧路径零变化 | `SEMANTIC_NAMES`：rescue_request / goal_new / adjust_time / replan_request / weekly_report / mood_support / feasibility_check / start_timer / today_plan |
+| `agent-tools.js` | `ZX.flows.agentTools` | 受限工具目录、语义路由与窄接口工具：关键词未命中时经 `/api/llm/route` 映射白名单意图，并发送最近 ≤6 轮内存上下文；目录由 `assistant.js` INTENTS 生成并剥执行体；确认/撤销/演示不在语义目录内。`call(name,args)` 只开放 plan.read / feasibility.evaluate / replan.preview / schedule.preview / execution.prepare / execution.commit；执行写入必须草案显式确认且计划版本未变，未知工具一律拒绝 | `SEMANTIC_NAMES`：rescue_request / goal_new / adjust_time / replan_request / weekly_report / mood_support / feasibility_check / start_timer / today_plan |
+| `memory.js` | `ZX.flows.memory` | 本地记忆候选管理：主动分析近 30 天非补录执行记录，展示证据，支持采纳/拒绝/纠正/删除/冲突替换；`forPrompt(target)` 只返回当前 goalType 或 global 的已采纳未过期记忆，最多 3 条 | 候选类别：preferred-slot / estimate-bias / interruption-pattern；状态含 conflict；采纳/纠正重置 90 天 TTL；证据含 sessionIds/count/windowDays/metric |
 
 ### 2.3 视图模块 `assets/js/views/`
 
@@ -72,7 +73,7 @@
 | `today.js` | `ZX.views.today` | 今日页：KPI、07:00–23:00 时间带（「现在」指针随当前时间每分钟重定位，跨入 / 跨出时间带自动补插或移除，不触发渲染与落盘）、任务表、弹性位、已记录 / 已跳过折叠区；「今日暂缓（未改期）」独立展示并可恢复 |
 | `plan.js` | `ZX.views.plan` | 计划页：可行性 R 与刻度、学期节律带、未来 7 天负载周图、本周日程块；暂缓项独立展示并可恢复，不占普通日程块 |
 | `data.js` | `ZX.views.data` | 数据页：本周概览、三段式周报（结论 / 依据 / 已执行）、趋势、科目结构与偏差归因 |
-| `me.js` | `ZX.views.me` | 我的页：画像与来源治理区（阶段目标 / 每周可用时段 / 时区，逐项来源可见，只含用户明确提供或确认的内容，不展示推断；种子示例目标 `g_2027` 如实标注「示例数据」）、可用时段、通知策略（文案名实一致：打开应用时快照式检查，不后台推送）、数据与隐私（导出 / 删除）、显示与动效；删除阶段目标入口覆盖 `user` / `clarify` 来源与旧数据（`removed` 不再提供） |
+| `me.js` | `ZX.views.me` | 我的页：画像与来源治理区（阶段目标 / 每周可用时段 / 时区，逐项来源可见且分别提供编辑入口，只含用户明确提供或确认的内容，不展示推断；种子示例目标 `g_2027` 如实标注「示例数据」）、可用时段、通知策略（文案名实一致：打开应用时快照式检查，不后台推送）、数据与隐私（导出 / 删除）、显示与动效；目标参数编辑不自动重建任务，时区编辑不移动既有日期；删除阶段目标入口覆盖 `user` / `clarify` 来源与旧数据（`removed` 不再提供） |
 
 ### 2.4 前端调用面（`assets/js/api.js`）
 
@@ -108,7 +109,8 @@
 
 | 键 | 所在 | 内容 | 写入 / 读取时机 |
 |---|---|---|---|
-| `zx.overlay` | `state.js` | 唯一业务主数据。元数据固定 `format='nova-overlay'`、`version=3`、`syncMode='local-only'`、`installId`、`revision`、`updatedAt`（兼容保留 `at`）；业务白名单为 `planVersion`、`tasks`、`sessions`、`goal`、`feas`、`week`、`weekShift`、`placementModel`、`dayAssign`、`locks`、`avail`、`availSource`、`notif`、`attrCounts`、`consecutiveZeroDays`、`interrupted`、`rescueRecord`、`replanHistory`、`replanSnapshot`；legacy 另可选保存 `buffer` 与 `tiredAdopted`，v3 不保存这两个双重真值 | `ZX.render()` 末尾统一 `saveOverlay()`；关键流程使用 `ZX.state.transact()` 做快照、保存校验与安全回滚；启动 `applyOverlay()` 恢复；删除全部数据时 `dropOverlay()`；显式备份导入时 `commitSnapshot()` |
+| `zx.overlay` | `state.js` | 唯一业务主数据。元数据固定 `format='nova-overlay'`、`version=3`、`syncMode='local-only'`、`installId`、`revision`、`updatedAt`（兼容保留 `at`）；业务白名单为 `planVersion`、`tasks`、`sessions`、`goal`、`feas`、`week`、`weekShift`、`placementModel`、`dayAssign`、`locks`、`avail`、`availSource`、`notif`、`attrCounts`、`consecutiveZeroDays`、`interrupted`、`rescueRecord`、`replanHistory`、`replanSnapshot`、`memory`（旧 v3 可缺省，空记忆不写入）；legacy 另可选保存 `buffer` 与 `tiredAdopted`，v3 不保存这两个双重真值 | `ZX.render()` 末尾统一 `saveOverlay()`；关键流程使用 `ZX.state.transact()` 做快照、保存校验与安全回滚；启动 `applyOverlay()` 恢复；删除全部数据时 `dropOverlay()`；显式备份导入时 `commitSnapshot()` |
+| IndexedDB `nova-local-overlay/overlay/current` | `shared/local-overlay-store.js` / `state.js` | `zx.overlay` 的原子 CAS 镜像，含 revision/updatedAt 与 trash 快照；不是第二份业务真值 | 浏览器可用时先提交 IndexedDB 再镜像 localStorage；冲突拒绝本页写入并恢复赢家 raw；不可用时保留同步 localStorage 回退 |
 | `zx.install_id` | `state.js` | 本机安装标识 `install-<hex>` | 首次生成后保留；写 overlay 时带入，不表示云端账户 |
 | `zx.folds` | `ui.js` | 折叠区展开态（只保留值为 `true` 的键） | 点击 `data-act="fold"` 切换后 `ZX.ui.saveFolds()` |
 | `zx.op_queue` | `api.js` / `settings.js` | 旧 op 原始字节，只读隔离 | 正常启动、渲染、计算、恢复、备份导入与删除本机业务数据均不改写；`queueOp()` 为空操作，`pendingCount()` 恒为 0；`legacyPendingCount()` 只统计旧 `pending`，界面显示「N 项已隔离」；`flushQueue()` 不发请求 |
@@ -116,13 +118,15 @@
 | `zx.pending_plan` | `api.js` | 旧待复核计划原样保留 | 只提供读取入口；不自动复核、不上送、不影响本机计划；删除本机业务数据时仍保留隔离 |
 | `zx.server_plan_version` | 历史遗留 | 旧服务端计划版本记录 | 当前前端不读取、不写入；不得作为本机计划真值 |
 | `zx.ui_prefs` | `util.js` / `index.html` | util 与首帧脚本均只处理 `{ grid, glow, motion, font }` | 「我的 → 显示与动效」保存这四项；3D 舞台由运行时闸门控制，不读写偏好字段，见 §6。设备级设置：不入 `nova-backup` 业务备份，删除全部数据 / 备份导入 / 恢复均不影响，换设备需重设 |
+| `zx.privacy` | `util.js` / `settings.js` | `{ cloudLlm: boolean }`，云模型处理同意；默认关闭 | 「我的 → 数据与隐私」主动开启；API 层在联网前强制执行；设备级设置，不入业务备份 |
+| `zx.agentTrace` | `util.js` 与各 flow | 最近 100 条脱敏流程元数据；白名单字段见 `HANDOFF.md` §6 | LLM 请求、工具调用、澄清、排程、重排结案与执行记录写入；不存提示词、正文、任务标题或 token；删除本机业务数据时清除 |
 | `zx.timer` | `state.js` | 计时瞬态 `{ running, timerStart, pausedAt, pausedTotal, savedAt }`。设备级独立键，不属 overlay 业务主数据、不进 `nova-backup`，备份导入 / 删除全部数据经 `resetTimer()` 一并清除 | 写入：`startTask` / `togglePause` / `resetTimer` 随计时四元组变更同步落盘（存储不可用时静默跳过，只影响刷新恢复）；读取：启动 `restoreTimer()` 恢复「回到任务」上下文，跨日 / 任务退役 / 数据无效时丢弃并清键 |
 | `zx.trash` | `settings.js` | 删除全部数据或备份导入覆盖前的业务快照 `{ at, snapshot }`；snapshot 含 `planVersion` | 覆盖 / 删除前写入；保留 7 天，到期清除；可显式恢复；保存或回读失败时业务字段与计划版本均回滚；不含 token / 旧队列 |
 | `zx.flash` | `settings.js` | 一次性提示文案 | 删除后写入，重载时由 `settings.init()` 消费并 toast |
 
 加载保护：JSON 损坏、格式 / 版本不受支持、v3 元数据缺失或业务结构损坏，以及 `version > 3` 的未来版本，都会保留 `zx.overlay` 原键并置 `localLoadFailed`，暂停后续覆盖；只有显式导入通过校验的完整备份或确认删除全部数据才解除熔断。保存失败置 `overlaySaveFailed` 并提示刷新可能丢失。`replanSnapshot` 须含 `tasks` 数组，否则 `replanned` 回落为 `false`。
 
-跨标签页保护：每个页面保存 `lastOverlayRaw` 与已持久化业务快照基线；写前重读 `zx.overlay`，发现业务内容变化、外部删除或非法元数据时拒绝覆盖并置粘滞 `overlayConflict`。`storage` 事件在发现本页有未保存修改时同样锁定冲突；仅元数据变化且业务相同时可接受新 revision。冲突页暂停保存、删除、重排确认和撤销，提示先导出本页备份再刷新；显式重载后按当前存储恢复。导入失败回滚比较当前 raw 与旧值/本次已验证或尝试写入值，另一页的新写入或删除不被旧快照覆盖；意外当前 raw 保留并熔断。支持 Web Locks 时导入/删除/恢复事务以 `nova-local-overlay` 串行化，不支持时使用 fail-closed 顺序检查。不可读 overlay 的强制替换只允许当前 raw 仍等于本次加载的不可读 raw。显式删除先预检并恢复失败时的本次 trash 写入，损坏/未来版本可显式删除；删除已执行但回读异常时保留 trash。trash 清理与恢复成功后只删除本次读到的 raw。未来版本修复保留可读 revision 并递增。该保护不是 localStorage 原子 CAS，不承诺多标签页同时读写的线性一致性，也不替代旧写入者隔离。
+跨标签页保护：每个页面保存 `lastOverlayRaw` 与已持久化业务快照基线；写前重读 `zx.overlay`，发现业务内容变化、外部删除或非法元数据时拒绝覆盖并置粘滞 `overlayConflict`。`storage` 事件在发现本页有未保存修改时同样锁定冲突；仅元数据变化且业务相同时可接受新 revision。冲突页暂停保存、删除、重排确认和撤销，提示先导出本页备份再刷新；显式重载后按当前存储恢复。导入失败回滚比较当前 raw 与旧值/本次已验证或尝试写入值，另一页的新写入或删除不被旧快照覆盖；意外当前 raw 保留并熔断。支持 Web Locks 时导入/删除/恢复事务以 `nova-local-overlay` 串行化，不支持时使用 fail-closed 顺序检查。不可读 overlay 的强制替换只允许当前 raw 仍等于本次加载的不可读 raw。显式删除先预检并恢复失败时的本次 trash 写入，损坏/未来版本可显式删除；删除已执行但回读异常时保留 trash。trash 清理与恢复成功后只删除本次读到的 raw。未来版本修复保留可读 revision 并递增。支持 IndexedDB 时，`saveOverlay()` / `dropOverlay()` 先以 `nova-local-overlay` 记录做原子 CAS，成功后才镜像 `localStorage`；竞争失败页恢复赢家 raw 并进入粘滞冲突，不会后写覆盖。不支持 IndexedDB 时保留同步 `localStorage` 顺序保护，但不承诺多标签页同时读写的线性一致性，也不替代旧写入者隔离。
 
 刷新后保留：有效 overlay 的全部业务字段与元数据、`zx.install_id`、`zx.folds`、`zx.ui_prefs`、只读旧队列 / 旧待复核计划 / 历史版本键、计算凭证、`zx.timer` 计时瞬态（启动恢复，见 §3.2 键表），以及 7 天内的 `zx.trash`。刷新后不保留：`replanRecord`、模块内待确认草案 ID、`goalDraft` / `planDraft`、当前页签；`consecutiveZeroDays` / `interrupted` / `rescueRecord` 纳入 overlay/备份，当日已挽救状态不会被旧 sessions 再次判为中断。
 
@@ -159,11 +163,11 @@
 
 ## 5. 样式规范
 
-- 唯一样式来源是 `assets/css/app.css`；顶部 `:root` 块是视觉配置区，主题色与 token 都在其中定义，`:root` 之外不得出现硬编码十六进制色（`mask` 的 `#000` 除外）。
-- 当前视觉语言为 Claymorphism（黏土）：以 `app.css` 的有效 token 与组件规则为准，旧奶油纸 / 天空蓝 / 墨线无阴影的注释不再是现行规范。薰衣草纸 `--bg: #EFE9F7`、白面板 `--panel: #FFFFFF`、浅纸 `--panel2: #F7F4FC`；文本为墨紫 / 灰紫 `--txt: #4A4463`、`--txt2: #655E86`、`--txt3: #736D92`；主行动色为深薄荷 `--ac: #178265`、`--ac-deep: #126B52`。`--line` / `--line2` 为低透明度薰衣草功能分隔，不再承担结构墨框。
-- 粉彩辅助色由 `--lav` / `--mint` / `--peach` 提供；`--pink` 与 `--cinnabar` 虽沿用旧名，当前值均为蜜桃 `#E8955B`，不应再按樱花粉 / 朱砂解释。语义色 `--warn: #A9713A`、`--bad: #C25B4E`、`--ok: #1E8F6C`；科目色沿用 `--m-*`；划重点 `--hlbg: #EFE7FF`。正文 `--fs-body: 15px`、`--lh-body: 1.62`；通用圆角 `--r: 14px`、大圆角 `--r-lg: 26px`，面板按组件采用大圆角；动效仍用 `--ease` 与 `--dur*` token。
-- DOM 背景由薰衣草 / 薄荷静态光斑与纸底组成；`body::before` 为细点纹（`--grid-size: 26px`，`opacity: var(--grid-opacity)`），`body::after` 为软纤维（`opacity: calc(.8 * var(--glow-opacity))`）。`data-grid="off"` / `data-glow="off"` 分别将对应透明度归零；GL 背景另由 `gl/background.js` 绘制，不能仅检查 DOM 伪元素便认定 GL 视觉已验收。
-- 高度靠明度差与轻阴影表达：卡片 `--shadow-card` 是外部彩色投影 + 内暗 + 内亮三层（基础值为 `4px 6px 18px rgba(143,130,217,.12)`、`inset -3px -3px 10px rgba(143,130,217,.06)`、`inset 3px 3px 10px rgba(255,255,255,.85)`）；浮出物 `--shadow-pop` 是两层更深的外投影、无 inset，不能设为 `none`。断点覆盖以 CSS 为准。GL 主格 `.gl-frame` 使用纸底 `--bg`，气泡 / 内容卡用白色 `--panel` 浮出，不再框套框。
+- 唯一样式来源是 `assets/css/app.css`；顶部 `:root` 保留结构 token 与历史值，当前页面颜色以尾部 `html[data-tab="chat"]` / `html:not([data-tab="chat"])` 的权威覆盖层为准。`:root` 之外不得出现硬编码十六进制色（`mask` 的 `#000` 除外）。
+- 当前视觉语言为浅色 Claymorphism（黏土）：`--bg #f2f7f5`、`--panel #f8fcfa`、`--panel2 #e8f4f1`；文本 `--txt #263f50`、`--txt2 #405f69`、`--txt3 #5a7277`；主行动色 `--ac #326879`、`--ac-deep #244e5d`、按钮字色 `--ac-ink #203e4a`。`--line` / `--line2` 只承担功能性分隔，不再使用旧薰衣草纸 / 墨紫 / 深薄荷主题。
+- 语义色 `--warn #f1c46b`、`--bad #f07a71`、`--ok #8FE3CF`；科目色沿用 `--m-*`。正文 `--fs-body: 15px`、`--lh-body: 1.62`；通用圆角 `--r: 18px`、大圆角 `--r-lg: 26px`；动效为 `--dur .16s` / `--dur-mid .22s` / `--dur-slow .3s`。完整锁定值与例外见 `docs/DESIGN.md`。
+- 当前五页的 `body` 使用青瓷浅色径向渐变，`body::before` / `body::after` 在 chat 与非 chat 页签层均隐藏；不得沿用旧点纹 / 纤维背景描述。`data-grid` / `data-glow` 偏好与 token 仍保留，GL 背景另由 `gl/background.js` 绘制，不能仅检查 DOM 伪元素便认定 GL 视觉已验收。
+- chat 与非 chat 页的 `--shadow-card` 已统一为 `8px 10px 20px var(--home-color-32), -5px -5px 14px var(--home-color-16), inset 3px 3px 7px var(--home-color-16)`；移动端继续使用收敛外投影。浮出物 `--shadow-pop` 以当前 CSS 为准，不能设为 `none`；断点覆盖同样以 CSS 为准。
 - 当前五个页签均展示真实 DOM：对话页与四个工作台页隐藏 `#gl` / `#css3d`，使用相同左侧导航和浅色画布；桌面工作台有按页切换的提示侧栏，小屏改为纵向堆叠。GL 模块仍可初始化，但隐藏画布不参与指针拾取、不调度 rAF、不克隆 DOM；重新显示时恢复渲染并同步当前页。弹层 60 → toast 80 → 跳转链接 90。
 - 断点：`@media (max-width:860px)` 为主移动断点（另有 1080px、640px、360px）。≤860px 时顶栏改两行网格：第一行品牌与计算连接位，`.tnav`（唯一主导航 `#rail`）占满第二行（`grid-row:2`、`grid-column:1/-1`，高度 `--nav-row`）；`.bench-head` 隐藏；任务表隐藏 `.tt-head` 与 `.c-idx` / `.c-time` / `.c-est` / `.c-wt`，数值改由 `.tt-m` 元行承载。
 - 科目色不写死在 CSS：由 `state.js` 的 `SUBJ` 与 `shared/data/seed.js` 的 `subjectColors` 注入行内 `--c` 变量。

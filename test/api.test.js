@@ -83,6 +83,21 @@ test('超过 1 MiB 的请求返回 E4002 而不是断开连接', async () => {
   assert.equal(r.body.error.code, 'E4002');
 });
 
+test('/api/llm/route：context 类型与轮数边界返回 E1001', async () => {
+  const catalog = [{ name: 'weekly_report', desc: '查看本周学习复盘', examples: ['这周学得怎么样'] }];
+  const invalid = await call('POST', '/api/llm/route', {
+    text: '这周学得怎么样', catalog, context: 'bad'
+  }, userA.token);
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.body.error.code, 'E1001');
+  const tooMany = await call('POST', '/api/llm/route', {
+    text: '这周学得怎么样', catalog,
+    context: Array.from({ length: 7 }, () => ({ role: 'user', content: '历史' }))
+  }, userA.token);
+  assert.equal(tooMany.status, 400);
+  assert.equal(tooMany.body.error.code, 'E1001');
+});
+
 test('需求工时同步后可从服务端状态回读', async () => {
   const user = await newSession();
   const op = { opId: 'feas-demand-regression', entity: 'feas', entityId: 'current', field: 'demand', value: 999, clientTs: 1 };

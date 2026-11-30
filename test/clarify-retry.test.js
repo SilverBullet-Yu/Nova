@@ -32,7 +32,7 @@ function boot() {
   let source = fs.readFileSync(require.resolve('../assets/js/flows/clarify.js'), 'utf8');
   source = source.replace(
     'ZX.flows.clarify = {\n    start: start,\n    hook: hook,\n    active: active\n  };',
-    'ZX.flows.clarify = {\n    start: start, hook: hook, active: active,\n    testApply: applySuggestion,\n    testSet: function (p, s) { profile = p; sug = s; phase = "calib"; }\n  };'
+    'ZX.flows.clarify = {\n    start: start, hook: hook, active: active,\n    testApply: applySuggestion,\n    testRender: renderSuggestion,\n    testSet: function (p, s) { profile = p; sug = s; phase = "calib"; }\n  };'
   );
   vm.runInNewContext(source, sandbox);
   ZX.flows.clarify.testSet(
@@ -75,6 +75,23 @@ test('旧重试卡在计划变化后失效，新确认成功后才结束会话',
   assert.equal(f.applyCalls(), 1);
   assert.ok(f.messages.some(message => /旧重试卡已失效/.test(message)));
   f.click('apply');
+  await turn();
+  assert.equal(f.applyCalls(), 2);
+  assert.equal(f.ZX.flows.clarify.active(), false);
+});
+
+test('计划变化使尚未提交的建议卡失效，重新确认前不得写入', async () => {
+  const f = boot();
+  f.ZX.flows.clarify.testRender();
+  f.setPlan('plan-after');
+  f.click('apply');
+  assert.equal(f.applyCalls(), 0);
+  assert.ok(f.messages.some(message => /旧建议卡已失效/.test(message)));
+  f.click('apply');
+  await turn();
+  assert.equal(f.applyCalls(), 1);
+  assert.equal(f.ZX.flows.clarify.active(), true, '首次提交仍失败时保留会话');
+  f.click('retry-apply');
   await turn();
   assert.equal(f.applyCalls(), 2);
   assert.equal(f.ZX.flows.clarify.active(), false);
