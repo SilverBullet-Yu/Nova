@@ -12,6 +12,7 @@
     "test": "node --test \"test/*.test.js\"",
     "pretest": "node scripts/build-engine.js",
     "audit": "node scripts/css-audit.mjs",
+    "audit:calibration": "node scripts/calibration-audit.js",
     "check:engine": "node scripts/build-engine.js --check",
     "bench:replan": "node scripts/bench-replan.js",
     "bench:placement": "node scripts/bench-placement.js",

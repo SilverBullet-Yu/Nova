@@ -48,7 +48,7 @@ FORBIDDEN_PATHS = {
     "/api/replan/undo",
 }
 REQUIRED = ("M1", "M2", "M3", "M4", "S1", "S2", "S5", "S6", "S8", "PC-VISUAL")
-OPTIONAL = ("optional-7", "optional-6", "optional-concurrency", "optional-a11y", "optional-mobile", "optional-a4", "optional-memory", "optional-a7", "optional-a8", "optional-a10", "optional-idb-rollback", "optional-idb-revision", "optional-idb-trash")
+OPTIONAL = ("optional-7", "optional-6", "optional-concurrency", "optional-a11y", "optional-mobile", "optional-a4", "optional-memory", "optional-calibration", "optional-a7", "optional-a8", "optional-a10", "optional-idb-rollback", "optional-idb-revision", "optional-idb-trash")
 
 REPORT = {
     "schema": "nova-browser-acceptance-v2",
@@ -2124,6 +2124,62 @@ def run_optional_memory(browser, server_origin: str) -> None:
             context.close()
 
 
+def run_optional_calibration(browser, server_origin: str) -> None:
+    evidence = {}
+    context = None
+    label = "optional-calibration"
+    try:
+        context = new_context(browser, server_origin, file_mode=False, gl3d=False)
+        page, errors = open_page(context, label, server_origin + "/")
+        page.evaluate("""async () => {
+          const S = ZX.state;
+          S.tasks = [S.normTask({ id: 'calibration-task', title: '校准隐私标题', subject: '数学', est: 60, plannedEst: 60, weight: 0.8 })];
+          S.placementModel = null;
+          S.goal.type = '考研';
+          S.consecutiveZeroDays = 0;
+          S.attrCounts = { '计划过载': 2 };
+          S.sessions = [1, 2, 3].map(day => {
+            const start = new Date();
+            start.setDate(start.getDate() - day);
+            start.setHours(9, 0, 0, 0);
+            return { id: 'calibration-s' + day, taskId: 'calibration-task', planVersion: 'plan-calibration',
+              startAt: start.getTime(), endAt: start.getTime() + 90 * 60000,
+              minutes: 90, completion: 100, isBackfill: false };
+          });
+          S.replanHistory = [1, 2, 3].map(day => ({
+            at: Date.now() - day * 86400000, undone: day < 3,
+            planVersionAfterUndo: day < 3 ? 'plan-undo-' + day : null
+          }));
+          await ZX.render();
+        }""")
+        page.locator("#rail button[data-tab='me']").click()
+        before = page.evaluate("JSON.stringify(ZX.state.exportSnapshot())")
+        page.locator("[data-calibration-type='estimate-high']").wait_for(state="visible", timeout=10000)
+        page.locator("[data-calibration-type='replan-friction']").wait_for(state="visible", timeout=10000)
+        evidence["calibrationText"] = page.locator("#view").inner_text()
+        assert "执行校准" in evidence["calibrationText"]
+        assert "只读建议" in evidence["calibrationText"]
+        assert "不自动修改" in evidence["calibrationText"]
+        assert "计划版本" in evidence["calibrationText"]
+        assert "计划过载 2 次" in evidence["calibrationText"]
+        assert "校准隐私标题" not in evidence["calibrationText"]
+        after = page.evaluate("JSON.stringify(ZX.state.exportSnapshot())")
+        assert before == after
+        evidence["businessSnapshotUnchanged"] = True
+        evidence["pageErrors"] = errors
+        evidence["forbiddenApiRequests"] = forbidden_requests([label])
+        assert not errors and not evidence["forbiddenApiRequests"]
+        record(label, "pass", True, evidence)
+    except Exception as exc:
+        evidence["pageErrors"] = locals().get("errors", [])
+        evidence["forbiddenApiRequests"] = forbidden_requests([label])
+        failure_screenshot(locals().get("page"), label, evidence)
+        record(label, "fail", False, evidence, exc)
+    finally:
+        if context:
+            context.close()
+
+
 def run_optional_a7(browser, server_origin: str) -> None:
     evidence = {}
     context = None
@@ -2952,6 +3008,7 @@ def main() -> int:
         run_optional_mobile(browser, server_origin)
         run_optional_a4(browser, server_origin)
         run_optional_memory(browser, server_origin)
+        run_optional_calibration(browser, server_origin)
         run_optional_a7(browser, server_origin)
         run_optional_a8(browser, server_origin)
         run_optional_a10(browser, server_origin)

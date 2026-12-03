@@ -35,7 +35,7 @@
 | 引擎桥接 | `engine.js` | 可行性 / 排程 / 重排后端优先、本地产物兜底；确认与撤销只调用本机纯函数；`feasibilityNow`/`attributeNow` 为本地入口 |
 | 原语 | `ui.js`、`util.js` | 提示/弹层/焦点等 UI 原语与通用工具 |
 | 对话 | `assistant.js` | 意图路由，重排/撤销/降载/通知等对话动作 |
-| 流程 | `flows/replan.js`、`flows/clarify.js`、`flows/goal.js`、`flows/rescue.js`、`flows/exec.js`、`flows/planedit.js`、`flows/settings.js`、`flows/memory.js` | 本机重排确认 / 撤销、对话式需求澄清（LLM 驱动，含降级链）、目标落地、中断挽救、执行记录、计划编辑、CSV / 完整备份、覆盖前 trash 与数据清理、本地记忆候选 / 采纳 / 拒绝 / 纠正 / 删除 / 过期 |
+| 流程 | `flows/replan.js`、`flows/clarify.js`、`flows/goal.js`、`flows/rescue.js`、`flows/exec.js`、`flows/planedit.js`、`flows/settings.js`、`flows/memory.js` | 本机重排确认 / 撤销、对话式需求澄清（LLM 驱动，含降级链）、目标落地、中断挽救、执行记录、计划编辑、CSV / 完整备份、覆盖前 trash 与数据清理、本地记忆候选 / 采纳 / 拒绝 / 纠正 / 删除 / 过期、只读执行校准建议 |
 | 视图 | `views/today.js`、`views/plan.js`、`views/data.js`、`views/me.js` | 四个子页渲染 |
 | GL 视觉层 | `gl/engine.js`、`gl/background.js`、`gl/nav.js`、`gl/mascot3d.js`、`gl/stage.js` | WebGL / CSS3D 双渲染器、背景、导航、3D 形象与 DOM 内容克隆同步；当前五页为统一首页风格而显示真实 DOM 并隐藏舞台；隐藏时不创建 renderer、不拾取、不调度 rAF、不克隆 DOM，显示后懒初始化并 refresh；对话按源节点/dirty 集合增量克隆；模块仍挂载 `window.ZX_GL*`，不重写业务引擎 |
 | 装配 | `main.js` | 页签（对话/今日/计划/数据/我的，对话为默认）、事件绑定、渲染循环与 overlay 落盘；DOM 初始化后按首帧开关启动 GL |
@@ -167,6 +167,7 @@ M3 的 `deferred` 仅表示今日暂缓，不是真实改期：任务退出今�
 | 中断挽救 | `flows/rescue.js` | 由 `sessions` 算连续无记录天数，达 3 天（`THRESHOLD 3`）判定中断；剩余天数 = 7 减断更天数（下限 1）；三选一压缩（`COMPRESS_RATE 0.40`，下限 15 分钟）/顺延/降级，两屏完成（缺口与方式→确认摘要），确认前不写状态，确认后只写本机；`deferred` 今日暂缓项不进入候选，也不是改期 |
 | 执行记录→偏差归因 | `flows/exec.js` | 记录 `status` 取 `done`/`partial`/`skip`/`backfill`，感受词独立存 `feel`；完成度 100% 置 `done=true` 且 `actual=minutes`，不足 100% 则累加 `actual` 并按部分完成折算 `est`；记录后立即跑 `attributeNow`，命中结果计入 `attrCounts` |
 | 归因→周报 | `views/data.js`、`flows/exec.js` | 周报与归因的数据源是本地执行记录真算，`attrCounts` 与 `replanHistory` 为卡片真实数据源 |
+| 执行反馈→个性化校准 | `shared/memory-model.js`、`flows/memory.js`、`views/me.js` | `calibrate(input, now)` 只读关联近 30 天非补录会话、会话计划工时、完成度、偏差归因计数、计划版本、重排撤销与连续中断；估时偏差按中位数判定，输出最多 3 条可审查建议；不写 overlay、不改任务或规则、不发网络请求 |
 
 ## 8. 非功能与运行时特征
 

@@ -163,6 +163,161 @@
     return out;
   }
 
+  function round(value, digits) {
+    var factor = Math.pow(10, digits);
+    return Math.round(value * factor) / factor;
+  }
+
+  function median(values) {
+    var sorted = values.slice().sort(function (a, b) { return a - b; });
+    var middle = Math.floor(sorted.length / 2);
+    return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+  }
+
+  function uniqueVersions(rows) {
+    var seen = Object.create(null);
+    var out = [];
+    rows.forEach(function (row) {
+      var value = row.session && row.session.planVersion;
+      if (typeof value !== 'string' || !value || value.length > 80 || UNSAFE_TEXT.test(value) || seen[value]) return;
+      seen[value] = true;
+      out.push(value);
+    });
+    return out.sort();
+  }
+
+  function attributionCounts(raw) {
+    var out = {};
+    if (!isObject(raw)) return out;
+    ['计划过载', '执行中断', '效率不足', '外部干扰'].forEach(function (type) {
+      var count = Number(raw[type]);
+      if (Number.isSafeInteger(count) && count > 0) out[type] = Math.min(count, 100000);
+    });
+    return out;
+  }
+
+  function calibrationCard(id, type, title, detail, action, evidence, metric, rank) {
+    return {
+      id: id,
+      type: type,
+      title: title,
+      detail: detail,
+      action: action,
+      evidence: evidence,
+      metric: metric,
+      rank: rank
+    };
+  }
+
+  function calibrate(input, now) {
+    if (!finite(now)) throw new TypeError('calibrate 需要明确时间');
+    var src = input || {};
+    var goalType = typeof src.goalType === 'string' ? src.goalType.trim() : '';
+    var tasks = Array.isArray(src.tasks) ? src.tasks : [];
+    var sessions = Array.isArray(src.sessions) ? src.sessions : [];
+    var replanHistory = Array.isArray(src.replanHistory) ? src.replanHistory : [];
+    var byId = Object.create(null);
+    tasks.forEach(function (task) { if (task && task.id) byId[task.id] = task; });
+    var valid = [];
+    sessions.forEach(function (session) {
+      if (!session || session.isBackfill || !SAFE_ID.test(session.id || '') || !byId[session.taskId]) return;
+      var endAt = session.endAt !== undefined && session.endAt !== null ? session.endAt : session.startAt;
+      if (!finite(endAt) || endAt < now - WINDOW_MS || endAt > now) return;
+      var minutes = Number(session.minutes);
+      var completion = Number(session.completion);
+      if (!Number.isFinite(minutes) || minutes <= 0 || !Number.isFinite(completion) || completion <= 0) return;
+      var task = byId[session.taskId];
+      var planned = [session.plannedEst, task.plannedEst, task.originalEst, task.est].filter(function (value) {
+        return finite(value) && value > 0;
+      })[0];
+      var expected = planned ? planned * completion / 100 : 0;
+      valid.push({
+        session: session,
+        endAt: endAt,
+        minutes: minutes,
+        completion: completion,
+        ratio: expected > 0 ? minutes / expected : null
+      });
+    });
+
+    var out = [];
+    var scope = scopeId(goalType);
+    var attribution = attributionCounts(src.attrCounts);
+    var versions = uniqueVersions(valid);
+    var ratios = valid.filter(function (row) { return row.ratio !== null; });
+    if (ratios.length >= 3) {
+      var values = ratios.map(function (row) { return row.ratio; });
+      var average = values.reduce(function (total, value) { return total + value; }, 0) / values.length;
+      var middle = median(values);
+      var direction = middle >= 1.2 ? 'high' : middle <= 0.8 ? 'low' : '';
+      if (direction) {
+        var percent = Math.round(Math.abs(middle - 1) * 100);
+        var fingerprint = 'calibration:estimate:' + direction + ':' + scope;
+        var multiplier = direction === 'high'
+          ? Math.min(1.5, Math.max(1.05, middle))
+          : Math.max(0.75, Math.min(0.95, middle));
+        out.push(calibrationCard(
+          'cal_' + stableHash(fingerprint), 'estimate-' + direction,
+          direction === 'high' ? '任务预估可能偏紧' : '任务预估可能偏松',
+          '近 30 天 ' + ratios.length + ' 条记录的实际用时中位数比完成度折算预估' +
+            (direction === 'high' ? '高约 ' : '低约 ') + percent + '%。',
+          direction === 'high'
+            ? '先在计划页逐项核对预估；确认后可手动上调相关任务工时。系统不会自动修改。'
+            : '可在计划页收紧预估，把时间留给其他目标。系统不会自动修改。',
+          { sessionIds: ratios.map(function (row) { return row.session.id; }).slice(0, 50), count: ratios.length, windowDays: 30, planVersions: versions },
+          { averageRatio: round(average, 3), medianRatio: round(middle, 3), suggestedMultiplier: round(multiplier, 2), attributionCounts: attribution },
+          direction === 'high' ? 1 : 4
+        ));
+      }
+    }
+
+    if (valid.length >= 3) {
+      var completionAverage = valid.reduce(function (total, row) { return total + row.completion; }, 0) / valid.length;
+      if (completionAverage < 60) {
+        var completionFingerprint = 'calibration:completion:' + scope;
+        out.push(calibrationCard(
+          'cal_' + stableHash(completionFingerprint), 'completion-risk', '完成率偏低，计划可能过载',
+          '近 30 天 ' + valid.length + ' 条记录的平均完成度为 ' + Math.round(completionAverage) + '%，低于 60%。',
+          '优先减少每周任务量或拆小单次任务，不要直接用重排填补。',
+          { sessionIds: valid.map(function (row) { return row.session.id; }).slice(0, 50), count: valid.length, windowDays: 30, planVersions: versions },
+          { averageCompletion: round(completionAverage, 1), attributionCounts: attribution }, 2
+        ));
+      }
+    }
+
+    var replans = replanHistory.filter(function (entry) {
+      return entry && finite(entry.at) && entry.at >= now - WINDOW_MS && entry.at <= now;
+    });
+    var undone = replans.filter(function (entry) { return entry.undone === true; }).length;
+    if (replans.length >= 3 && undone / replans.length >= 0.4) {
+      var replanFingerprint = 'calibration:replan:' + scope;
+      var replanVersions = uniqueVersions(replans.map(function (entry) {
+        return { session: { planVersion: entry.planVersionAfterUndo } };
+      }));
+      out.push(calibrationCard(
+        'cal_' + stableHash(replanFingerprint), 'replan-friction', '重排撤销偏多，先校准约束',
+        '近 30 天重排 ' + replans.length + ' 次，其中 ' + undone + ' 次被撤销（' + Math.round(undone / replans.length * 100) + '%）。',
+        '检查可用时段、锁定任务与估时，再决定是否调整每周投入。',
+        { sessionIds: [], count: replans.length, windowDays: 30, planVersions: replanVersions },
+        { replanTotal: replans.length, replanUndone: undone, undoRate: round(undone / replans.length, 3), attributionCounts: attribution }, 3
+      ));
+    }
+
+    var zeroDays = Number(src.consecutiveZeroDays);
+    if (Number.isSafeInteger(zeroDays) && zeroDays >= 2) {
+      var interruptionFingerprint = 'calibration:interruption:' + scope;
+      out.push(calibrationCard(
+        'cal_' + stableHash(interruptionFingerprint), 'interruption-risk', '连续中断，先降载再重排',
+        '已连续 ' + zeroDays + ' 天无有效执行记录。',
+        '优先使用挽救流程压缩或顺延，避免继续增加任务。',
+        { sessionIds: [], count: zeroDays, windowDays: 30, planVersions: [] },
+        { consecutiveZeroDays: zeroDays, attributionCounts: attribution }, 5
+      ));
+    }
+
+    return out.sort(function (a, b) { return a.rank - b.rank || a.id.localeCompare(b.id); }).slice(0, 3);
+  }
+
   function generate(input, existing, now) {
     if (!finite(now)) throw new TypeError('generate 需要明确时间');
     var src = input || {};
@@ -274,6 +429,7 @@
     normalize: normalize,
     active: active,
     forPrompt: forPrompt,
+    calibrate: calibrate,
     generate: generate
   };
 });

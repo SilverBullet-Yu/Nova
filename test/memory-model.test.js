@@ -146,3 +146,101 @@ test('generate：不同感受模式使用不同稳定 ID', () => {
   const second = M.generate(f, [], f.now + 1000).find((item) => item.category === 'interruption-pattern');
   assert.notEqual(first.id, second.id);
 });
+
+function calibrationFixture() {
+  const now = new Date(2026, 10, 30, 12, 0, 0).getTime();
+  const tasks = [{ id: 't1', title: 'secret-title', plannedEst: 60 }];
+  const sessions = [1, 2, 3].map((day) => ({
+    id: 'cal-s' + day,
+    taskId: 't1',
+    planVersion: 'plan-calibration',
+    startAt: new Date(2026, 10, 30 - day, 9, 0, 0).getTime(),
+    endAt: new Date(2026, 10, 30 - day, 10, 30, 0).getTime(),
+    minutes: 90,
+    completion: 100
+  }));
+  return { now, tasks, sessions };
+}
+
+test('calibrate：估时建议关联计划版本，保留证据且不包含任务标题', () => {
+  const f = calibrationFixture();
+  const out = M.calibrate({ goalType: '考研', tasks: f.tasks, sessions: f.sessions, replanHistory: [], attrCounts: { '计划过载': 2, '私密类型': 9 } }, f.now);
+  const item = out.find((suggestion) => suggestion.type === 'estimate-high');
+  assert.ok(item);
+  assert.equal(item.evidence.count, 3);
+  assert.deepEqual(item.evidence.planVersions, ['plan-calibration']);
+  assert.equal(item.metric.medianRatio, 1.5);
+  assert.equal(item.metric.suggestedMultiplier, 1.5);
+  assert.deepEqual(item.metric.attributionCounts, { '计划过载': 2 });
+  assert.match(item.detail, /高约 50%/);
+  assert.doesNotMatch(JSON.stringify(out), /secret-title/);
+});
+
+test('calibrate：补录、窗外与未来记录不进入校准', () => {
+  const f = calibrationFixture();
+  f.sessions[0].isBackfill = true;
+  f.sessions[1].endAt = f.now - 31 * 86400000;
+  f.sessions[2].endAt = f.now + 1000;
+  assert.deepEqual(M.calibrate({ tasks: f.tasks, sessions: f.sessions }, f.now), []);
+});
+
+test('calibrate：优先使用会话计划工时，部分完成按完成度折算', () => {
+  const f = calibrationFixture();
+  f.tasks[0].plannedEst = 30;
+  f.sessions.forEach((session) => {
+    session.plannedEst = 120;
+    session.minutes = 60;
+    session.completion = 50;
+  });
+  const out = M.calibrate({ tasks: f.tasks, sessions: f.sessions }, f.now);
+  assert.equal(out.some((item) => item.type === 'estimate-high' || item.type === 'estimate-low'), false);
+  assert.ok(out.some((item) => item.type === 'completion-risk'));
+});
+
+test('calibrate：建议稳定、排序确定且最多三条', () => {
+  const f = calibrationFixture();
+  f.sessions.forEach((session) => { session.completion = 50; });
+  const input = {
+    goalType: '考研',
+    tasks: f.tasks,
+    sessions: f.sessions,
+    consecutiveZeroDays: 2,
+    replanHistory: [1, 2, 3].map((day) => ({
+      at: f.now - day * 86400000,
+      undone: day < 3,
+      planVersionAfterUndo: day < 3 ? 'plan-undone-' + day : null
+    }))
+  };
+  const first = M.calibrate(input, f.now);
+  const second = M.calibrate(input, f.now + 1000);
+  assert.deepEqual(first.map((item) => item.type), ['estimate-high', 'completion-risk', 'replan-friction']);
+  assert.deepEqual(first.map((item) => item.id), second.map((item) => item.id));
+});
+
+test('calibrate：重排撤销建议需要至少三次且撤销率达到 40%', () => {
+  const f = calibrationFixture();
+  const history = [1, 2, 3].map((day) => ({
+    at: f.now - day * 86400000,
+    undone: day === 1,
+    planVersionAfterUndo: day <= 2 ? 'plan-undone-' + day : null
+  }));
+  assert.equal(M.calibrate({ tasks: f.tasks, sessions: f.sessions, replanHistory: history.slice(0, 2) }, f.now)
+    .some((item) => item.type === 'replan-friction'), false);
+  assert.equal(M.calibrate({ tasks: f.tasks, sessions: f.sessions, replanHistory: history }, f.now)
+    .some((item) => item.type === 'replan-friction'), false);
+  history[2].undone = true;
+  const item = M.calibrate({ tasks: f.tasks, sessions: f.sessions, replanHistory: history }, f.now)
+    .find((suggestion) => suggestion.type === 'replan-friction');
+  assert.ok(item);
+  assert.equal(item.metric.replanTotal, 3);
+  assert.equal(item.metric.replanUndone, 2);
+  assert.deepEqual(item.evidence.planVersions, ['plan-undone-1', 'plan-undone-2']);
+});
+
+test('calibrate：UMD 导出且不隐式读取时钟', () => {
+  const sandbox = { self: {} };
+  vm.runInNewContext(fs.readFileSync(require.resolve('../shared/memory-model.js'), 'utf8'), sandbox);
+  assert.equal(typeof sandbox.self.Rhythm.memoryModel.calibrate, 'function');
+  assert.throws(() => M.calibrate({}, undefined), /明确时间/);
+  assert.doesNotMatch(fs.readFileSync(require.resolve('../shared/memory-model.js'), 'utf8'), /Date\.now/);
+});

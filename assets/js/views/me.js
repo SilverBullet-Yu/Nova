@@ -89,9 +89,10 @@ window.ZX = window.ZX || {};
         '<p class="pref-note">画像只包含你明确提供或确认的内容，可逐项编辑；删除阶段目标后不再用于排程、挽救与建议（7 天内可经备份恢复）。不会把统计推断写入画像。</p>' +
       '</div></div>' +
 
+      (ZX.flows && ZX.flows.memory ? ZX.flows.memory.calibrationSectionHtml() : '') +
       (ZX.flows && ZX.flows.memory ? ZX.flows.memory.sectionHtml() : '') +
 
-      '<div class="sec-h"><span class="n">02</span><span class="t">可用时段</span><span class="rule"></span><span class="r">7 × 4 时间带</span></div>' +
+      '<div class="sec-h"><span class="n">03</span><span class="t">可用时段</span><span class="rule"></span><span class="r">7 × 4 时间带</span></div>' +
       '<div class="panel"><div class="panel-b">' +
         '<div class="sd-avail-top"><span class="sd-avail-sum">' + sum + '</span>' +
           '<span class="sd-avail-tag">22–24 静默</span></div>' +
@@ -113,7 +114,7 @@ window.ZX = window.ZX || {};
         '<p class="sd-avail-note">22:00–08:00 为夜间静默，不可开启。</p>' +
       '</div></div>' +
 
-      '<div class="sec-h"><span class="n">03</span><span class="t">通知策略</span><span class="rule"></span><span class="r">分级可关</span></div>' +
+      '<div class="sec-h"><span class="n">04</span><span class="t">通知策略</span><span class="rule"></span><span class="r">分级可关</span></div>' +
       '<div class="panel"><div class="panel-b">' +
         '<div class="notice" style="margin-bottom:10px">提醒都在打开应用时检查，只在对话页说一次，不后台推送。</div>' +
         swRow('每日提醒', '打开时检查 · 19:00 后今日无记录则提示', 'daily') +

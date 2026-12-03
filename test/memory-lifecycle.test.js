@@ -22,11 +22,13 @@ function boot() {
       goal: { type: '考研' },
       tasks: [{ id: 't1', title: 'secret-title', plannedEst: 60 }],
       sessions: [1, 2, 3].map((day) => ({
-        id: 's' + day, taskId: 't1',
+        id: 's' + day, taskId: 't1', planVersion: 'plan-memory',
         startAt: new Date(2026, 10, day, 9, 0, 0).getTime(),
         endAt: new Date(2026, 10, day, 10, 30, 0).getTime(),
         minutes: 90, completion: 100, feel: '疲惫'
       })),
+      replanHistory: [],
+      attrCounts: { '计划过载': 2 },
       currentPlanVersion: () => 'plan-memory',
       transact(fn) { fn(); return true; }
     },
@@ -106,11 +108,11 @@ test('冲突替换：显式用新证据替换旧记忆后才恢复建议上下�
   const high = app.ZX.state.memory.find((memory) => memory.category === 'estimate-bias');
   high.status = 'accepted';
   high.sourceType = 'user-confirmed';
-  high.confirmedAt = Date.now();
+  high.confirmedAt = app.now;
   app.ZX.state.sessions.forEach((session) => { session.minutes = 30; });
   const conflict = M.generate({
     goalType: '考研', tasks: app.ZX.state.tasks, sessions: app.ZX.state.sessions
-  }, [high], Date.now()).find((memory) => memory.status === 'conflict');
+  }, [high], app.now).find((memory) => memory.status === 'conflict');
   app.ZX.state.memory = [high, conflict];
   app.ZX.flows.memory.replace(conflict.id);
   assert.equal(app.ZX.state.memory.length, 1);
@@ -139,4 +141,33 @@ test('memory section：展示证据、状态与候选操作，不泄露任务标
   assert.match(html, /data-memory-act="reject"/);
   assert.match(html, /证据/);
   assert.doesNotMatch(html, /secret-title/);
+});
+
+test('calibration section：展示计划版本与只读边界，不修改业务状态', () => {
+  const app = boot();
+  app.ZX.state.replanHistory = [1, 2, 3].map((day) => ({
+    at: app.now - day * 86400000,
+    undone: day < 3,
+    planVersionAfterUndo: day < 3 ? 'plan-undo-' + day : null
+  }));
+  const before = JSON.stringify({
+    tasks: app.ZX.state.tasks,
+    sessions: app.ZX.state.sessions,
+    replanHistory: app.ZX.state.replanHistory,
+    memory: app.ZX.state.memory
+  });
+  const html = app.ZX.flows.memory.calibrationSectionHtml();
+  assert.match(html, /执行校准/);
+  assert.match(html, /data-calibration-type="estimate-high"/);
+  assert.match(html, /data-calibration-type="replan-friction"/);
+  assert.match(html, /只读建议/);
+  assert.match(html, /不自动修改/);
+  assert.match(html, /计划版本/);
+  assert.doesNotMatch(html, /secret-title/);
+  assert.equal(JSON.stringify({
+    tasks: app.ZX.state.tasks,
+    sessions: app.ZX.state.sessions,
+    replanHistory: app.ZX.state.replanHistory,
+    memory: app.ZX.state.memory
+  }), before);
 });

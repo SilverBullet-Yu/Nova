@@ -197,6 +197,50 @@ window.ZX = window.ZX || {};
     return '<button type="button" class="btn ghost" data-memory-act="delete" data-memory-id="' + U.esc(memory.id) + '">删除</button>';
   }
 
+  function calibrationEvidenceLabel(item) {
+    var metric = item.metric || {};
+    var evidence = item.evidence || {};
+    var label = evidence.count + ' 条记录 · 近 ' + evidence.windowDays + ' 天';
+    if (item.type === 'estimate-high' || item.type === 'estimate-low') {
+      label += ' · 中位比值 ' + Math.round(metric.medianRatio * 100) + '%';
+    } else if (item.type === 'completion-risk') {
+      label += ' · 平均完成度 ' + Math.round(metric.averageCompletion) + '%';
+    } else if (item.type === 'replan-friction') {
+      label = metric.replanTotal + ' 次重排 · ' + metric.replanUndone + ' 次撤销';
+    } else if (item.type === 'interruption-risk') {
+      label = '连续 ' + metric.consecutiveZeroDays + ' 天无记录';
+    }
+    if (evidence.planVersions && evidence.planVersions.length) label += ' · ' + evidence.planVersions.length + ' 个计划版本';
+    var counts = metric.attributionCounts || {};
+    var top = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a] || a.localeCompare(b); })[0];
+    if (top) label += ' · ' + top + ' ' + counts[top] + ' 次';
+    return label;
+  }
+
+  function calibrationSectionHtml() {
+    var suggestions = M.calibrate({
+      goalType: currentGoalType(),
+      tasks: ZX.state.tasks || [],
+      sessions: ZX.state.sessions || [],
+      replanHistory: ZX.state.replanHistory || [],
+      consecutiveZeroDays: ZX.state.consecutiveZeroDays || 0,
+      attrCounts: ZX.state.attrCounts || {}
+    }, Date.now());
+    var cards = suggestions.map(function (item) {
+      return '<div class="ecard" data-calibration-type="' + U.esc(item.type) + '"><div class="ecard-h"><b>' + U.esc(item.title) + '</b>' +
+        '<span class="tag warn">只读建议</span></div><div class="ecard-b">' +
+        '<div class="erow"><span class="k">依据</span><span class="why">' + U.esc(item.detail) + '</span></div>' +
+        '<div class="erow"><span class="k">证据</span><span class="why">' + U.esc(calibrationEvidenceLabel(item)) + '</span></div>' +
+        '<div class="erow"><span class="k">下一步</span><span class="why">' + U.esc(item.action) + '</span></div></div>' +
+        '<div class="ecard-f"><span class="sd-data-n">不自动修改任务估时、计划或引擎规则</span></div></div>';
+    }).join('');
+    return '<div class="sec-h"><span class="n">01</span><span class="t">执行校准</span><span class="rule"></span><span class="r">本地 · 只读建议</span></div>' +
+      '<div class="panel"><div class="panel-b">' +
+      '<p class="pref-note">根据近 30 天非补录执行记录、计划版本与重排撤销历史实时计算。只提供可审查建议，不自动修改任务估时、计划或引擎规则，也不发送到云端。</p>' +
+      (cards || '<div class="empty">近期记录不足或暂未发现稳定偏差。继续记录后，可随时回来查看。</div>') +
+      '</div></div>';
+  }
+
   function sectionHtml() {
     var now = Date.now();
     var list = memories().slice().sort(function (a, b) { return b.updatedAt - a.updatedAt; });
@@ -209,7 +253,7 @@ window.ZX = window.ZX || {};
         '<div class="erow"><span class="k">范围</span><span class="why">' + (memory.goalType === 'global' ? '全局可用' : U.esc(memory.goalType || '待重新确认')) + '</span></div></div>' +
         '<div class="ecard-f">' + actionsHtml(memory, now) + '</div></div>';
     }).join('');
-    return '<div class="sec-h"><span class="n">01</span><span class="t">记忆与候选</span><span class="rule"></span><span class="r">本地 · 可撤销</span></div>' +
+    return '<div class="sec-h"><span class="n">02</span><span class="t">记忆与候选</span><span class="rule"></span><span class="r">本地 · 可撤销</span></div>' +
       '<div class="panel"><div class="panel-b">' +
       '<p class="pref-note">只分析近 30 天非补录执行记录。候选必须由你采纳才会进入后续建议；拒绝、删除或过期后不再使用。开启云模型时，已采纳记忆可能随聚合建议上下文发送。</p>' +
       '<div class="sd-data-act"><button type="button" class="btn" data-memory-act="analyze">分析近期执行记录</button>' +
@@ -241,6 +285,7 @@ window.ZX = window.ZX || {};
     remove: remove,
     active: function () { return M.active(memories(), Date.now()); },
     forPrompt: function (target) { return M.forPrompt(memories(), Date.now(), target || { goalType: currentGoalType() }); },
+    calibrationSectionHtml: calibrationSectionHtml,
     sectionHtml: sectionHtml
   };
 })(window.ZX);
